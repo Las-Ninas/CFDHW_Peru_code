@@ -26,3 +26,6 @@ spei
 jupyterlab
 ipykernel
 
+# version control system
+datalad
+datalad-next
