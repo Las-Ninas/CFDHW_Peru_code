@@ -22,6 +22,10 @@ cartopy
 geopandas
 spei
 
+# only available on conda-forge
+#xesmf
+#esmpy
+
 # Jupyter / interactive work
 jupyterlab
 ipykernel
