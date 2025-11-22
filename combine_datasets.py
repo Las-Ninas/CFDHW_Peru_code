@@ -16,7 +16,7 @@ datalad run -m "Combine and regrid precip, tmax and evapo datasets." \
     -i "data/*/eo*.nc" \
     -o "data/pcp_tmax_eo_Peru_1981-2015.nc" \
     -o "figures/combine_datasets.png" \
-    "python combine_datasets.py {outputs}"
+    "python code/combine_datasets.py {outputs}"
 """
 
 import xarray as xr
