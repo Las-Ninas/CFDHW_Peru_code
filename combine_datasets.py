@@ -16,7 +16,7 @@ datalad run -m "Combine and regrid precip, tmax and evapo datasets." \
     -i "data/*/eo*.nc" \
     -o "data/pcp_tmax_eo_Peru_1981-2015.nc" \
     -o "data/combine_datasets.png" \
-    "python combine_datasets.py {inputs} {outputs}"
+    "python combine_datasets.py {outputs}"
 """
 
 import xarray as xr
@@ -26,19 +26,22 @@ import sys
 import argparse
 
 parser = argparse.ArgumentParser(description="Combine and regrid precip, tmax and evapo datasets.")
-parser.add_argument('inputs', nargs=+, help='-i RAIN4PE*.nc -i tmax*.nc -i eo*.nc)
+#parser.add_argument('inputs', nargs=+, help='-i RAIN4PE*.nc -i tmax*.nc -i eo*.nc)
 parser.add_argument('outputs', nargs=1, help="-o regridded_1981-2015.nc")
 args = parser.parse_args()
-path_precip = args.inputs[0]
-path_tmax = args.inputs[1]
-path_evapo = args.inputs[2:]
+#path_precip = args.inputs[0]
+#path_tmax = args.inputs[1]
+#path_evapo = args.inputs[2:]
 path_combined = args.outputs[0]
 path_figure = args.outputs[1]
 
 # load all datasets
-precip = xr.open_dataset(path_precip)
-tmax = xr.open_dataset(path_tmax)
-evapo = xr.open_mfdataset(path_evapo)
+#precip = xr.open_dataset(path_precip)
+#tmax = xr.open_dataset(path_tmax)
+#evapo = xr.open_mfdataset(path_evapo)
+precip = xr.open_dataset('../data/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc')
+tmax = xr.open_dataset('../data/Temperature/tmax_daily_1981_2020_010.nc')
+evapo = xr.open_mfdataset('../data/Evapotranspiration/eo_daily_*.nc')
 
 # select the target time period
 tmax = tmax.sel(time=slice("1981-01-01", "2015-12-31"))
