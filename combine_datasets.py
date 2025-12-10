@@ -2,7 +2,7 @@
 This script will load the following datasets, select common time periods, regrid, clip, and save the resulting dataset
 to disk:
 - precipitation
-- max air temperature
+- max and min air temperature
 - evapotranspiration
 
 Use datalad to record the provenance for full reproducibility:
@@ -10,7 +10,8 @@ Use datalad to record the provenance for full reproducibility:
 2. Activate the environment
 3. Run the following command in the bash
 
-datalad run -m "Combine and regrid precip, tmax and evapo datasets." \
+datalad containers-run -m "Combine and regrid precip, tmax, tmin and evapo datasets." \
+    -n regridder \
     -i "data/*/RAIN4PE*.nc" \
     -i "data/*/tmax*.nc" \
     -i "data/*/tmin*.nc" \
