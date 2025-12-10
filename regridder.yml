@@ -1,0 +1,14 @@
+name: regridder
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - xarray
+  - xesmf
+  - matplotlib
+  - numpy
+  - dask
+  - netcdf4
+  - scipy
+  - pip
