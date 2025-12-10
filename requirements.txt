@@ -5,6 +5,8 @@ seaborn
 pandas
 scipy
 scikit-learn
+joblib
+joblib_progress
 
 # S3 (Amazon storage bucket)
 s3fs
