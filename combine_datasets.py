@@ -18,7 +18,7 @@ datalad containers-run -m "Combine and regrid precip, tmax, tmin and evapo datas
     -i "data/*/eo*.nc" \
     -o "data/pcp_tmax_tmin_eo_Peru_1981-2015.nc" \
     -o "figures/combine_datasets.png" \
-    "python code/combine_datasets.py {outputs}"
+    "python code/combine_datasets.py {inputs} {outputs}"
 """
 
 import xarray as xr
@@ -28,23 +28,25 @@ import sys
 import argparse
 
 parser = argparse.ArgumentParser(description="Combine and regrid precip, tmax and evapo datasets.")
-#parser.add_argument('inputs', nargs=+, help='-i RAIN4PE*.nc -i tmax*.nc -i eo*.nc)
-parser.add_argument('outputs', nargs=1, help="-o regridded_1981-2015.nc")
+parser.add_argument('inputs', nargs='+', help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
+parser.add_argument('outputs', nargs=2, help="-o regridded_1981-2015.nc")
 args = parser.parse_args()
-#path_precip = args.inputs[0]
-#path_tmax = args.inputs[1]
-#path_evapo = args.inputs[2:]
+path_precip = args.inputs[0]
+path_tmax = args.inputs[1]
+path_tmin = args.inputs[2]
+path_evapo = args.inputs[2:]
 path_combined = args.outputs[0]
 path_figure = args.outputs[1]
 
 # load all datasets
-#precip = xr.open_dataset(path_precip)
-#tmax = xr.open_dataset(path_tmax)
-#evapo = xr.open_mfdataset(path_evapo)
-precip = xr.open_dataset('../data/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc')
-tmax = xr.open_dataset('../data/Temperature/tmax_daily_1981_2020_010.nc')
-tmin = xr.open_dataset('../data/Temperature/tmin_daily_1981_2020_010.nc')
-evapo = xr.open_mfdataset('../data/Evapotranspiration/eo_daily_*.nc')
+precip = xr.open_dataset(path_precip)
+tmax = xr.open_dataset(path_tmax)
+tmin = xr.open_dataset(path_tmin)
+evapo = xr.open_mfdataset(path_evapo)
+# precip = xr.open_dataset('../data/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc')
+# tmax = xr.open_dataset('../data/Temperature/tmax_daily_1981_2020_010.nc')
+# tmin = xr.open_dataset('../data/Temperature/tmin_daily_1981_2020_010.nc')
+# evapo = xr.open_mfdataset('../data/Evapotranspiration/eo_daily_*.nc')
 
 # select the target time period
 tmax = tmax.sel(time=slice("1981-01-01", "2015-12-31"))
@@ -69,7 +71,7 @@ tmin_regridder = xe.Regridder(tmin, precip, method="bilinear")
 evapo_regridder = xe.Regridder(evapo, precip, method="bilinear")
 
 # regrid on precip
-print("Regridding tmax and evapo on preci ...")
+print("Regridding tmax, tmin and evapo on preci ...")
 tmax_regridded = tmax_regridder(tmax)
 tmin_regridded = tmin_regridder(tmin)
 evapo_regridded = evapo_regridder(evapo)
