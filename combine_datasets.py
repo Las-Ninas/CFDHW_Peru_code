@@ -5,20 +5,7 @@ to disk:
 - max and min air temperature
 - evapotranspiration
 
-Use datalad to record the provenance for full reproducibility:
-1. You need to create a dedicated conda environment from the environment.yaml
-2. Activate the environment
-3. Run the following command in the bash
-
-datalad containers-run -m "Combine and regrid precip, tmax, tmin and evapo datasets." \
-    -n regridder \
-    -i "data/*/RAIN4PE*.nc" \
-    -i "data/*/tmax*.nc" \
-    -i "data/*/tmin*.nc" \
-    -i "data/*/eo*.nc" \
-    -o "data/pcp_tmax_tmin_eo_Peru_1981-2015.nc" \
-    -o "figures/combine_datasets.png" \
-    "python code/combine_datasets.py {inputs} {outputs}"
+Uses Dask chunking for memory-efficient processing.
 """
 
 import xarray as xr
@@ -26,103 +13,130 @@ import xesmf as xe
 import matplotlib.pyplot as plt
 import sys
 import argparse
+import dask
 
-parser = argparse.ArgumentParser(description="Combine and regrid precip, tmax and evapo datasets.")
-parser.add_argument('inputs', nargs='+', help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
-parser.add_argument('outputs', nargs=2, help="-o regridded_1981-2015.nc")
-args = parser.parse_args()
-path_precip = args.inputs[0]
-path_tmax = args.inputs[1]
-path_tmin = args.inputs[2]
-path_evapo = args.inputs[2:]
-path_combined = args.outputs[0]
-path_figure = args.outputs[1]
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Combine and regrid precip, air temp and evapo datasets.")
+    parser.add_argument('inputs', nargs='+', help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
+    parser.add_argument('outputs', nargs=2, help="-o regridded_1981-2015.nc")
+    args = parser.parse_args()
+    path_precip = args.inputs[0]
+    path_tmax = args.inputs[1]
+    path_tmin = args.inputs[2]
+    path_evapo = args.inputs[2:]
+    path_combined = args.outputs[0]
+    path_figure = args.outputs[1]
 
-# load all datasets
-precip = xr.open_dataset(path_precip)
-tmax = xr.open_dataset(path_tmax)
-tmin = xr.open_dataset(path_tmin)
-evapo = xr.open_mfdataset(path_evapo)
-# precip = xr.open_dataset('../data/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc')
-# tmax = xr.open_dataset('../data/Temperature/tmax_daily_1981_2020_010.nc')
-# tmin = xr.open_dataset('../data/Temperature/tmin_daily_1981_2020_010.nc')
-# evapo = xr.open_mfdataset('../data/Evapotranspiration/eo_daily_*.nc')
 
-# select the target time period
-tmax = tmax.sel(time=slice("1981-01-01", "2015-12-31"))
-tmin = tmin.sel(time=slice("1981-01-01", "2015-12-31"))
+    # Configure Dask for your 28GB system
+    dask.config.set(**{
+        'array.chunk-size': '128MiB',
+        'scheduler': 'threads',  # Use threads within container
+    })
 
-# rename coords name for regridding
-precip = precip.rename({'Latitude': 'lat', 'Longitude': 'lon'})
-tmax = tmax.rename({'latitude': 'lat', 'longitude': 'lon'})
-tmin = tmin.rename({'latitude': 'lat', 'longitude': 'lon'})
-evapo = evapo.rename({'latitude': 'lat', 'longitude': 'lon'})
+    # Load without specifying chunks first
+    precip = xr.open_dataset(path_precip)
+    tmax = xr.open_dataset(path_tmax)
+    tmin = xr.open_dataset(path_tmin)
+    evapo = xr.open_mfdataset(path_evapo, combine='by_coords')
 
-# define masks for each dataset to get rid of the dark stripes after regridding
-precip = precip.assign(mask=precip.pcp.notnull().all(dim="time"))
-tmax = tmax.assign(mask=tmax.tmax.notnull().all(dim="time"))
-tmin = tmin.assign(mask=tmin.tmin.notnull().all(dim="time"))
-evapo = evapo.assign(mask=evapo.eo.notnull().all(dim="time"))
+    # Then rechunk to desired size
+    chunk_dict = {'time': 90}
 
-# precip is the most sensitive to regridding, so map tmax and evapo onto precip
-print("Creating weight files ...")
-tmax_regridder = xe.Regridder(tmax, precip, method="bilinear")
-tmin_regridder = xe.Regridder(tmin, precip, method="bilinear")
-evapo_regridder = xe.Regridder(evapo, precip, method="bilinear")
+    precip = precip.chunk(chunk_dict)
+    tmax = tmax.chunk(chunk_dict)
+    tmin = tmin.chunk(chunk_dict)
+    evapo = evapo.chunk(chunk_dict)
 
-# regrid on precip
-print("Regridding tmax, tmin and evapo on preci ...")
-tmax_regridded = tmax_regridder(tmax)
-tmin_regridded = tmin_regridder(tmin)
-evapo_regridded = evapo_regridder(evapo)
+    # select the target time period
+    print("Selecting time period 1981-2015...")
+    tmax = tmax.sel(time=slice("1981-01-01", "2015-12-31"))
+    tmin = tmin.sel(time=slice("1981-01-01", "2015-12-31"))
 
-# verify
-if precip.lat.equals(tmax_regridded.lat) & precip.lon.equals(evapo_regridded.lon):
-    print("The coordinates agree after regridding!")
-else:
-    sys.exit("Oops, the coordinates don't agree after regridding!")
+    # rename coords name for regridding
+    precip = precip.rename({'Latitude': 'lat', 'Longitude': 'lon'})
+    tmax = tmax.rename({'latitude': 'lat', 'longitude': 'lon'})
+    tmin = tmin.rename({'latitude': 'lat', 'longitude': 'lon'})
+    evapo = evapo.rename({'latitude': 'lat', 'longitude': 'lon'})
 
-# assemble into a new dataset
-combined = xr.Dataset({"tmax":tmax_regridded.tmax, "tmin":tmin_regridded.tmin, "eo":evapo_regridded.eo, "pcp":precip.pcp})
+    # define masks for each dataset to get rid of the dark stripes after regridding
+    print("Creating masks...")
+    precip = precip.assign(mask=precip.pcp.notnull().all(dim="time"))
+    tmax = tmax.assign(mask=tmax.tmax.notnull().all(dim="time"))
+    tmin = tmin.assign(mask=tmin.tmin.notnull().all(dim="time"))
+    evapo = evapo.assign(mask=evapo.eo.notnull().all(dim="time"))
 
-# drop all non-overlapping spatial coords
-mask_3d = combined.to_array().notnull().all("variable")
-mask_spatial = mask_3d.all("time").compute()
-combined_clipped = combined.where(mask_spatial, drop=True)
+    # precip is the most sensitive to regridding, so map tmax and evapo onto precip
+    print("Creating weight files...")
+    tmax_regridder = xe.Regridder(tmax, precip, method="bilinear")
+    tmin_regridder = xe.Regridder(tmin, precip, method="bilinear")
+    evapo_regridder = xe.Regridder(evapo, precip, method="bilinear")
 
-# plot and save the result
-fig, axes = plt.subplots(3, 4, figsize=(10,10))
-for ax in axes.ravel():
-    ax.axis('equal')
+    # Regrid with chunked processing
+    print("Regridding tmax, tmin and evapo on precip...")
+    tmax_regridded = tmax_regridder(tmax)
+    tmin_regridded = tmin_regridder(tmin)
+    evapo_regridded = evapo_regridder(evapo)
 
-# plot on original grid
-evapo.eo.sel(time="1981-01-01").plot(ax=axes[0,0])
-tmax.tmax.sel(time="1981-01-01").plot(ax=axes[0,1])
-tmin.tmin.sel(time="1981-01-01").plot(ax=axes[0,2])
-precip.pcp.sel(time="1981-01-01").plot(ax=axes[0,3])
+    # verify
+    print("Verifying coordinates...")
+    if precip.lat.equals(tmax_regridded.lat) and precip.lon.equals(evapo_regridded.lon):
+        print("✓ The coordinates agree after regridding!")
+    else:
+        sys.exit("✗ Oops, the coordinates don't agree after regridding!")
 
-# calculate the min and max of the original data
-vmin_evapo, vmax_evapo = float(evapo.eo.sel(time="1981-01-01").min().compute()), float(evapo.eo.sel(time="1981-01-01").max().compute())
-vmin_tmax, vmax_tmax = tmax.tmax.sel(time="1981-01-01").min(), tmax.tmax.sel(time="1981-01-01").max()
-vmin_tmin, vmax_tmin = tmin.tmin.sel(time="1981-01-01").min(), tmin.tmin.sel(time="1981-01-01").max()
-vmin_precip, vmax_precip = precip.pcp.sel(time="1981-01-01").min(), precip.pcp.sel(time="1981-01-01").max()
+    # assemble into a new dataset
+    print("Combining datasets...")
+    combined = xr.Dataset({
+        "tmax": tmax_regridded.tmax,
+        "tmin": tmin_regridded.tmin,
+        "eo": evapo_regridded.eo,
+        "pcp": precip.pcp
+    })
 
-# plot after regridding
-evapo_regridded.eo.sel(time="1981-01-01").plot(ax=axes[1,0], vmin=vmin_evapo, vmax=vmax_evapo)
-tmax_regridded.tmax.sel(time="1981-01-01").plot(ax=axes[1,1], vmin=vmin_tmax, vmax=vmax_tmax)
-tmin_regridded.tmin.sel(time="1981-01-01").plot(ax=axes[1,2], vmin=vmin_tmin, vmax=vmax_tmin)
-precip.pcp.sel(time="1981-01-01").plot(ax=axes[1,3], vmin=vmin_precip, vmax=vmax_precip)
+    # drop all non-overlapping spatial coords with chunked computation
+    print("Clipping to overlapping region...")
+    mask_3d = combined.to_array().notnull().all("variable")
+    mask_spatial = mask_3d.all("time").compute()
+    combined_clipped = combined.where(mask_spatial, drop=True)
 
-# plot after clipping
-combined_clipped.eo.sel(time="1981-01-01").plot(ax=axes[2,0], vmin=vmin_evapo, vmax=vmax_evapo)
-combined_clipped.tmax.sel(time="1981-01-01").plot(ax=axes[2,1], vmin=vmin_tmax, vmax=vmax_tmax)
-combined_clipped.tmin.sel(time="1981-01-01").plot(ax=axes[2,2], vmin=vmin_tmin, vmax=vmax_tmin)
-combined_clipped.pcp.sel(time="1981-01-01").plot(ax=axes[2,3], vmin=vmin_precip, vmax=vmax_precip)
+    # plot and save the result
+    print("Creating visualization...")
+    fig, axes = plt.subplots(3, 4, figsize=(10,10))
+    for ax in axes.ravel():
+        ax.axis('equal')
 
-plt.tight_layout()
-plt.suptitle('Prepare datasets: regrid & clip', y=1.03)
-plt.savefig(path_figure, bbox_inches='tight', dpi=300)
+    # plot on original grid
+    evapo.eo.isel(time=0).compute().plot(ax=axes[0, 0])
+    tmax.tmax.isel(time=0).compute().plot(ax=axes[0, 1])
+    tmin.tmin.isel(time=0).compute().plot(ax=axes[0, 2])
+    precip.pcp.isel(time=0).compute().plot(ax=axes[0, 3])
 
-# save to disk
-print("Saving to disk as netCDF ...")
-combined_clipped.to_netcdf(path_combined)
+    # calculate the min and max of the original data
+    vmin_evapo, vmax_evapo = evapo.eo.isel(time=0).min().compute(), evapo.eo.isel(time=0).max().compute()
+    vmin_tmax, vmax_tmax = tmax.tmax.isel(time=0).min().compute(), tmax.tmax.isel(time=0).max().compute()
+    vmin_tmin, vmax_tmin = tmin.tmin.isel(time=0).min().compute(), tmin.tmin.isel(time=0).max().compute()
+    vmin_precip, vmax_precip = precip.pcp.isel(time=0).min().compute(), precip.pcp.isel(time=0).max().compute()
+
+    # plot after regridding
+    evapo_regridded.eo.isel(time=0).compute().plot(ax=axes[1, 0], vmin=vmin_evapo, vmax=vmax_evapo)
+    tmax_regridded.tmax.isel(time=0).compute().plot(ax=axes[1, 1], vmin=vmin_tmax, vmax=vmax_tmax)
+    tmin_regridded.tmin.isel(time=0).compute().plot(ax=axes[1, 2], vmin=vmin_tmin, vmax=vmax_tmin)
+    precip.pcp.isel(time=0).compute().plot(ax=axes[1, 3], vmin=vmin_precip, vmax=vmax_precip)
+
+    # plot after clipping
+    combined_clipped.eo.isel(time=0).compute().plot(ax=axes[2, 0], vmin=vmin_evapo, vmax=vmax_evapo)
+    combined_clipped.tmax.isel(time=0).compute().plot(ax=axes[2, 1], vmin=vmin_tmax, vmax=vmax_tmax)
+    combined_clipped.tmin.isel(time=0).compute().plot(ax=axes[2, 2], vmin=vmin_tmin, vmax=vmax_tmin)
+    combined_clipped.pcp.isel(time=0).compute().plot(ax=axes[2, 3], vmin=vmin_precip, vmax=vmax_precip)
+
+    plt.tight_layout()
+    plt.suptitle('Prepare datasets: regrid & clip', y=1.03)
+    plt.savefig(path_figure, bbox_inches='tight', dpi=300)
+
+    # save to disk
+    print("Saving to disk as netCDF...")
+    combined_clipped.to_netcdf(path_combined)
+
+    print(f"✓ Successfully saved to {path_combined}")
+    print(f"✓ Figure saved to {path_figure}")
