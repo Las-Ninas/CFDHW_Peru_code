@@ -41,7 +41,7 @@ if __name__ == "__main__":
     evapo = xr.open_mfdataset(path_evapo, combine='by_coords')
 
     # Then rechunk to desired size
-    chunk_dict = {'time': 365}
+    chunk_dict = {'time': 90}
 
     precip = precip.chunk(chunk_dict)
     tmax = tmax.chunk(chunk_dict)
@@ -79,10 +79,28 @@ if __name__ == "__main__":
     evapo_regridder = xe.Regridder(evapo_grid, precip_grid, method="bilinear")
 
     # Regrid with chunked processing
-    print("Regridding tmax, tmin and evapo on precip...")
-    tmax_regridded = tmax_regridder(tmax)
-    tmin_regridded = tmin_regridder(tmin)
-    evapo_regridded = evapo_regridder(evapo)
+    print("Regridding with memory management...")
+
+    # Save one time slice for plotting
+    evapo_plot = evapo.eo.isel(time=0).compute()
+    tmax_plot = tmax.tmax.isel(time=0).compute()
+    tmin_plot = tmin.tmin.isel(time=0).compute()
+    precip_plot = precip.pcp.isel(time=0).compute()
+
+    print("1. Regridding tmax...")
+    tmax_regridded = tmax_regridder(tmax).compute()
+    del tmax  # Free memory
+    print("   ✓ Done")
+
+    print("2. Regridding tmin...")
+    tmin_regridded = tmin_regridder(tmin).compute()
+    del tmin
+    print("   ✓ Done")
+
+    print("3. Regridding evapo...")
+    evapo_regridded = evapo_regridder(evapo).compute()
+    del evapo
+    print("   ✓ Done")
 
     # verify
     print("Verifying coordinates...")
@@ -98,7 +116,8 @@ if __name__ == "__main__":
         "tmin": tmin_regridded.tmin,
         "eo": evapo_regridded.eo,
         "pcp": precip.pcp
-    })
+    },
+    chunks=chunk_dict)
 
     # drop all non-overlapping spatial coords with chunked computation
     print("Clipping to overlapping region...")
@@ -113,16 +132,16 @@ if __name__ == "__main__":
         ax.axis('equal')
 
     # plot on original grid
-    evapo.eo.isel(time=0).compute().plot(ax=axes[0, 0])
-    tmax.tmax.isel(time=0).compute().plot(ax=axes[0, 1])
-    tmin.tmin.isel(time=0).compute().plot(ax=axes[0, 2])
-    precip.pcp.isel(time=0).compute().plot(ax=axes[0, 3])
+    evapo_plot.plot(ax=axes[0, 0])
+    tmax_plot.plot(ax=axes[0, 1])
+    tmin_plot.plot(ax=axes[0, 2])
+    precip_plot.plot(ax=axes[0, 3])
 
     # calculate the min and max of the original data
-    vmin_evapo, vmax_evapo = evapo.eo.isel(time=0).min().compute(), evapo.eo.isel(time=0).max().compute()
-    vmin_tmax, vmax_tmax = tmax.tmax.isel(time=0).min().compute(), tmax.tmax.isel(time=0).max().compute()
-    vmin_tmin, vmax_tmin = tmin.tmin.isel(time=0).min().compute(), tmin.tmin.isel(time=0).max().compute()
-    vmin_precip, vmax_precip = precip.pcp.isel(time=0).min().compute(), precip.pcp.isel(time=0).max().compute()
+    vmin_evapo, vmax_evapo = evapo_plot.min(), evapo_plot.max()
+    vmin_tmax, vmax_tmax = tmax_plot.min(), tmax_plot.max()
+    vmin_tmin, vmax_tmin = tmin_plot.min(), tmin_plot.max()
+    vmin_precip, vmax_precip = precip_plot.min(), precip_plot.max()
 
     # plot after regridding
     evapo_regridded.eo.isel(time=0).compute().plot(ax=axes[1, 0], vmin=vmin_evapo, vmax=vmax_evapo)
