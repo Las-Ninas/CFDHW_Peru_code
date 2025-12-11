@@ -41,7 +41,7 @@ if __name__ == "__main__":
     evapo = xr.open_mfdataset(path_evapo, combine='by_coords')
 
     # Then rechunk to desired size
-    chunk_dict = {'time': 90}
+    chunk_dict = {'time': 365}
 
     precip = precip.chunk(chunk_dict)
     tmax = tmax.chunk(chunk_dict)
@@ -60,17 +60,23 @@ if __name__ == "__main__":
     evapo = evapo.rename({'latitude': 'lat', 'longitude': 'lon'})
 
     # define masks for each dataset to get rid of the dark stripes after regridding
-    print("Creating masks...")
+    print("Creating notnull masks for regridding ...")
     precip = precip.assign(mask=precip.pcp.notnull().all(dim="time"))
     tmax = tmax.assign(mask=tmax.tmax.notnull().all(dim="time"))
     tmin = tmin.assign(mask=tmin.tmin.notnull().all(dim="time"))
     evapo = evapo.assign(mask=evapo.eo.notnull().all(dim="time"))
 
     # precip is the most sensitive to regridding, so map tmax and evapo onto precip
+    # Extract JUST the coordinate information
+    precip_grid = xr.Dataset({'lat': (['lat'], precip.lat.values), 'lon': (['lon'], precip.lon.values)})
+    tmax_grid = xr.Dataset({'lat': (['lat'], tmax.lat.values), 'lon': (['lon'], tmax.lon.values)})
+    tmin_grid = xr.Dataset({'lat': (['lat'], tmin.lat.values), 'lon': (['lon'], tmin.lon.values)})
+    evapo_grid = xr.Dataset({'lat': (['lat'], evapo.lat.values), 'lon': (['lon'], evapo.lon.values)})
+
     print("Creating weight files...")
-    tmax_regridder = xe.Regridder(tmax, precip, method="bilinear")
-    tmin_regridder = xe.Regridder(tmin, precip, method="bilinear")
-    evapo_regridder = xe.Regridder(evapo, precip, method="bilinear")
+    tmax_regridder = xe.Regridder(tmax_grid, precip_grid, method="bilinear")
+    tmin_regridder = xe.Regridder(tmin_grid, precip_grid, method="bilinear")
+    evapo_regridder = xe.Regridder(evapo_grid, precip_grid, method="bilinear")
 
     # Regrid with chunked processing
     print("Regridding tmax, tmin and evapo on precip...")
