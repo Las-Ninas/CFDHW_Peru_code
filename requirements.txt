@@ -23,6 +23,7 @@ zarr
 cartopy
 geopandas
 spei
+bottleneck
 
 # only available on conda-forge
 #xesmf
@@ -31,6 +32,7 @@ spei
 # Jupyter / interactive work
 jupyterlab
 ipykernel
+ipywidgets
 
 # version control system
 datalad
