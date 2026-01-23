@@ -33,7 +33,7 @@ bottleneck
 jupyterlab
 ipykernel
 ipywidgets
-jupyter notebook
+notebook
 
 # version control system
 datalad
