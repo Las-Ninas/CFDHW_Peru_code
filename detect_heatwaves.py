@@ -166,7 +166,8 @@ def main():
 
     # save the hw_mask_th_5d_all.nc as heatwave_mask.nc as well (that's the winner!)
     print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
-    hw_masks['threshold_5d_all'].to_netcdf(path_heatwave_mask)
+    hw_mask = hw_masks[2]
+    hw_mask.to_netcdf(path_heatwave_mask)
     threshold_5d_all.to_netcdf(path_heatwave_threshold)
 
     # collecting metadata of heatwaves in a parallelized fashion
