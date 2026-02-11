@@ -1,8 +1,6 @@
+import argparse
 import xarray as xr
 import numpy as np
-import pandas as pd
-import geopandas as gpd
-import seaborn as sns
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 from constants import *
@@ -93,11 +91,11 @@ def collect_events(event_series):
 def main():
     parser = argparse.ArgumentParser(description="Detect heatwaves using either 5d running average or none, all months or only warm months.")
     parser.add_argument('inputs', nargs=1, help='-i prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc')
-    parser.add_argument('outputs', nargs=*, help=" -o threshold.nc -o mask.nc -o events.nc alternative-thresholds/")
+    parser.add_argument('outputs', nargs=4, help="-o threshold.nc -o mask.nc -o events.nc -o alternative-thresholds/")
     args = parser.parse_args()
 
     # inputs
-    path_data = args.inputs #"../derivatives/prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc"
+    path_data = args.inputs[0] #"../derivatives/prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc"
 
     # outputs
     path_heatwave_threshold = args.outputs[0] # '../derivatives/heatwaves/heatwave_threshold.nc'
@@ -116,6 +114,7 @@ def main():
     ref_warm = ref.where(ref['time.month'].isin(warm_months), drop=True)
 
     # 2.a COMPUTE 5-DAY MOVING AVERAGE for reference period
+    print("Computing 5-day moving average for the reference period ...")
     ref_chunked = ref.chunk({"time": 1000})  # Process ~1000 time steps at once
     ref_5d_chunked = ref_chunked.rolling(time=5, center=True).mean()
     ref_5d = ref_5d_chunked.compute()
@@ -129,6 +128,7 @@ def main():
     ref_5d_warm = ref_5d.where(ref_5d['time.month'].isin(warm_months), drop=True)
 
     # 3. COMPUTE 90th PERCENTILE THRESHOLD (CLIMATOLOGY)
+    print("Calculating the thresholds ...")
     # Option A: based on the entire period, daily values
     threshold_1d_all = ref.quantile(0.90, dim="time")
 
@@ -142,6 +142,7 @@ def main():
     threshold_5d_warm = ref_5d_warm.quantile(0.90, dim="time")
 
     # 4. IDENTIFY HEATWAVE DAYS
+    print("Computing the boolean masks for each threshold ...")
     thresholds = [threshold_1d_all, threshold_1d_warm, threshold_5d_all, threshold_5d_warm]
     temp_list = [temp, temp, temp_5d, temp_5d]
     labels = ['threshold_1d_all', 'threshold_1d_warm', 'threshold_5d_all', 'threshold_5d_warm']
@@ -155,6 +156,7 @@ def main():
         )
 
     # save if needed
+    print("Saving the boolean masks to disk ...")
     filenames = ['hw_mask_th_1d_all.nc', 'hw_mask_th_1d_warm.nc', 'hw_mask_th_5d_all.nc', 'hw_mask_th_5d_warm.nc']
     for hw_mask, name in zip(hw_masks, filenames):
         hw_mask.to_netcdf(f"{threshold_dir}/{name}")
@@ -163,6 +165,7 @@ def main():
         th.to_netcdf(f"{threshold_dir}/{name}")
 
     # save the hw_mask_th_5d_all.nc as heatwave_mask.nc as well (that's the winner!)
+    print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
     hw_masks['threshold_5d_all'].to_netcdf(path_heatwave_mask)
     threshold_5d_all.to_netcdf(path_heatwave_threshold)
 
@@ -175,6 +178,7 @@ def main():
     hw_events = {coordinates[i]: results[i] for i in range (len(coordinates)) if results[i]!= {}}
 
     # save as npy file
+    print("Saving heatwave events ...")
     np.save(path_heatwave_events, hw_events, allow_pickle=True)
 
 if __name__ == "__main__":
