@@ -17,7 +17,7 @@ from shape import mask_roi
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Combine and regrid precip, air temp and evapo datasets.")
-    parser.add_argument('inputs', nargs=5, help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
+    parser.add_argument('inputs', nargs='*', help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
     parser.add_argument('outputs', nargs=1, help="-o regridded_1981-2015.nc")
     args = parser.parse_args()
     path_precip = next((path for path in args.inputs if 'RAIN4PE' in path))
