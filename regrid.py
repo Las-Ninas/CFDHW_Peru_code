@@ -17,7 +17,7 @@ from constants import *
 
 def main():
     parser = argparse.ArgumentParser(description="Regrid one dataset onto another.")
-    parser.add_argument('inputs', nargs='*', help="-i tmax*.nc (/ tmin*.nc / eo*.nc) -i RAIN4PE*.nc")
+    parser.add_argument('inputs', nargs='*', help="-i RAIN4PE*.nc -i tmax*.nc (/ tmin*.nc / eo*.nc)")
     parser.add_argument('outputs', nargs=1, help="-o regridded/")
     args = parser.parse_args()
     path_ds_in = args.inputs[1:] # ds to be regridded onto the target
