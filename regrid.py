@@ -111,8 +111,8 @@ def main():
 
     # save to disk
     print("Saving to disk as netCDF...")
-    path_ds_in_regridded.mkdir(parents=True, exist_ok=True)
-    path_ds_out_regridded.mkdir(parents=True, exist_ok=True)
+    path_ds_in_regridded.parent.mkdir(parents=True, exist_ok=True)
+    path_ds_out_regridded.parent.mkdir(parents=True, exist_ok=True)
     regridded.to_netcdf(path_ds_in_regridded)
     ds_out.to_netcdf(path_ds_out_regridded)
 
