@@ -10,11 +10,9 @@ Uses Dask chunking for memory-efficient processing.
 
 import xarray as xr
 import xesmf as xe
-import matplotlib.pyplot as plt
 import sys
 from pathlib import Path
 import argparse
-import dask
 from constants import *
 
 def main():
