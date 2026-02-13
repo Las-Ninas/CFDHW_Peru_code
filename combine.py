@@ -7,7 +7,7 @@ datalad run \
     -m "combine all regridded datasets and mask with shapefile of Peru" \
     -i "derivatives/regridded/*.nc" \
     -i "sourcedata/shapefiles/PER_adm/PER_adm0.*" \
-    -o derivatives/prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
     "python code/combine.py {inputs} {outputs}"
 """
 
@@ -52,4 +52,4 @@ if __name__ == "__main__":
 
     # save to disk
     print("Saving to disk as netCDF...")
-ss    combined.to_netcdf(path_combined)
+    combined.to_netcdf(path_combined)
