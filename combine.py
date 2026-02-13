@@ -20,10 +20,10 @@ if __name__ == "__main__":
     parser.add_argument('inputs', nargs='*', help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
     parser.add_argument('outputs', nargs=1, help="-o regridded_1981-2015.nc")
     args = parser.parse_args()
-    path_precip = next((path for path in args.inputs if 'RAIN4PE' in path))
+    path_precip = next((path for path in args.inputs if 'precip' in path))
     path_tmax = next((path for path in args.inputs if 'tmax' in path))
     path_tmin = next((path for path in args.inputs if 'tmin' in path))
-    path_evapo = next((path for path in args.inputs if 'eo' in path))
+    path_evapo = next((path for path in args.inputs if 'evapo' in path))
     shape_file = next((path for path in args.inputs if '.sh' in path))
     path_combined = args.outputs[0]
 
