@@ -75,8 +75,7 @@ def main():
     regridded = regridder(ds_in)
 
     # verify
-    if ds_out.lat.equals(regridded.lat) and ds_out.lon.equals(regridded.lon):
-    else:
+    if not(ds_out.lat.equals(regridded.lat) and ds_out.lon.equals(regridded.lon)):
         sys.exit("✗ Oops, the coordinates don't agree after regridding!")
 
     # save to disk
