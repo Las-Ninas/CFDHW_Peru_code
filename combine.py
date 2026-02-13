@@ -48,6 +48,7 @@ if __name__ == "__main__":
     combined = combined.where(mask_spatial, drop=True)
 
     # use shapefile to mask Peru
+    print("Masking with shape file of Peru ...")
     combined = mask_roi(combined, shape_file)
 
     # save to disk
