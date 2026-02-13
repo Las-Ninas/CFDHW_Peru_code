@@ -1,25 +1,21 @@
 """
-This script will load the following datasets, select common time periods, regrid, clip, and save the resulting dataset
-to disk:
-- precipitation
-- max and min air temperature
-- evapotranspiration
-
-Uses Dask chunking for memory-efficient processing.
+Combine all regridded datasets, and mask to Peru using a shapefile.
 """
 
 import xarray as xr
 import argparse
+from shape import mask_roi
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Combine and regrid precip, air temp and evapo datasets.")
-    parser.add_argument('inputs', nargs=4, help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
+    parser.add_argument('inputs', nargs=5, help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
     parser.add_argument('outputs', nargs=1, help="-o regridded_1981-2015.nc")
     args = parser.parse_args()
-    path_precip = args.inputs[0]
-    path_tmax = args.inputs[1]
-    path_tmin = args.inputs[2]
-    path_evapo = args.inputs[3]
+    path_precip = next((path for path in args.inputs if 'RAIN4PE' in path))
+    path_tmax = next((path for path in args.inputs if 'tmax' in path))
+    path_tmin = next((path for path in args.inputs if 'tmin' in path))
+    path_evapo = next((path for path in args.inputs if 'eo' in path))
+    shape_file = next((path for path in args.inputs if '.sh' in path))
     path_combined = args.outputs[0]
 
     # Load without specifying chunks first
@@ -42,6 +38,9 @@ if __name__ == "__main__":
     mask_spatial = mask_3d.all("time").compute()
     combined_clipped = combined.where(mask_spatial, drop=True)
 
+    # use shapefile to mask Peru
+    ds_masked = mask_roi(combined_clipped, shape_file)
+
     # save to disk
     print("Saving to disk as netCDF...")
-    combined_clipped.to_netcdf(path_combined)
+    ds_masked.to_netcdf(path_combined)
