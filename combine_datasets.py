@@ -17,8 +17,8 @@ import dask
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Combine and regrid precip, air temp and evapo datasets.")
-    parser.add_argument('inputs', nargs='+', help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
-    parser.add_argument('outputs', nargs=2, help="-o regridded_1981-2015.nc")
+    parser.add_argument('inputs', nargs=1, help="-i RAIN4PE*.nc -i tmax*.nc -i tmin*.nc -i eo*.nc")
+    parser.add_argument('outputs', nargs=1, help="-o regridded_1981-2015.nc")
     args = parser.parse_args()
     path_precip = args.inputs[0]
     path_tmax = args.inputs[1]
@@ -40,76 +40,6 @@ if __name__ == "__main__":
     tmin = xr.open_dataset(path_tmin)
     evapo = xr.open_mfdataset(path_evapo, combine='by_coords')
 
-    # Then rechunk to desired size
-    chunk_dict = {'time': 90}
-
-    precip = precip.chunk(chunk_dict)
-    tmax = tmax.chunk(chunk_dict)
-    tmin = tmin.chunk(chunk_dict)
-    evapo = evapo.chunk(chunk_dict)
-
-    # select the target time period
-    print("Selecting time period 1981-2015...")
-    tmax = tmax.sel(time=slice("1981-01-01", "2015-12-31"))
-    tmin = tmin.sel(time=slice("1981-01-01", "2015-12-31"))
-
-    # rename coords name for regridding
-    precip = precip.rename({'Latitude': 'lat', 'Longitude': 'lon'})
-    tmax = tmax.rename({'latitude': 'lat', 'longitude': 'lon'})
-    tmin = tmin.rename({'latitude': 'lat', 'longitude': 'lon'})
-    evapo = evapo.rename({'latitude': 'lat', 'longitude': 'lon'})
-
-    # define masks for each dataset to get rid of the dark stripes after regridding
-    print("Creating notnull masks for regridding ...")
-    precip = precip.assign(mask=precip.pcp.notnull().all(dim="time"))
-    tmax = tmax.assign(mask=tmax.tmax.notnull().all(dim="time"))
-    tmin = tmin.assign(mask=tmin.tmin.notnull().all(dim="time"))
-    evapo = evapo.assign(mask=evapo.eo.notnull().all(dim="time"))
-
-    # precip is the most sensitive to regridding, so map tmax and evapo onto precip
-    # Extract JUST the coordinate information
-    precip_grid = xr.Dataset({'lat': (['lat'], precip.lat.values), 'lon': (['lon'], precip.lon.values)})
-    tmax_grid = xr.Dataset({'lat': (['lat'], tmax.lat.values), 'lon': (['lon'], tmax.lon.values)})
-    tmin_grid = xr.Dataset({'lat': (['lat'], tmin.lat.values), 'lon': (['lon'], tmin.lon.values)})
-    evapo_grid = xr.Dataset({'lat': (['lat'], evapo.lat.values), 'lon': (['lon'], evapo.lon.values)})
-
-    print("Creating weight files...")
-    tmax_regridder = xe.Regridder(tmax_grid, precip_grid, method="bilinear")
-    tmin_regridder = xe.Regridder(tmin_grid, precip_grid, method="bilinear")
-    evapo_regridder = xe.Regridder(evapo_grid, precip_grid, method="bilinear")
-
-    # Regrid with chunked processing
-    print("Regridding with memory management...")
-
-    # Save one time slice for plotting
-    evapo_plot = evapo.eo.isel(time=0).compute()
-    tmax_plot = tmax.tmax.isel(time=0).compute()
-    tmin_plot = tmin.tmin.isel(time=0).compute()
-    precip_plot = precip.pcp.isel(time=0).compute()
-
-    print("1. Regridding tmax...")
-    tmax_regridded = tmax_regridder(tmax).compute()
-    del tmax  # Free memory
-    print("   ✓ Done")
-
-    print("2. Regridding tmin...")
-    tmin_regridded = tmin_regridder(tmin).compute()
-    del tmin
-    print("   ✓ Done")
-
-    print("3. Regridding evapo...")
-    evapo_regridded = evapo_regridder(evapo).compute()
-    del evapo
-    print("   ✓ Done")
-
-    # verify
-    print("Verifying coordinates...")
-    if precip.lat.equals(tmax_regridded.lat) and precip.lon.equals(evapo_regridded.lon):
-        print("✓ The coordinates agree after regridding!")
-    else:
-        sys.exit("✗ Oops, the coordinates don't agree after regridding!")
-
-    # assemble into a new dataset
     print("Combining datasets...")
     combined = xr.Dataset({
         "tmax": tmax_regridded.tmax,
