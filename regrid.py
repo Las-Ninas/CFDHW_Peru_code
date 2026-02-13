@@ -9,8 +9,8 @@ datalad containers-run \
     -m "regrid tmax onto RAIN4PE" \
     -i sourcedata/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc \
     -i sourcedata/Temperature/tmax_daily_1981_2020_010.nc \
-    -o derivatives/regridded/precip_Peru-masked_1981-2015.nc \
-    -o derivatives/regridded/tmax_Peru-masked_1981-2015.nc \
+    -o derivatives/regridded/precip_1981-2015.nc \
+    -o derivatives/regridded/tmax_1981-2015.nc \
     "python code/regrid.py {inputs} {outputs}"
 
 datalad containers-run \
@@ -18,8 +18,8 @@ datalad containers-run \
     -m "regrid tmin onto RAIN4PE" \
     -i sourcedata/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc \
     -i sourcedata/Temperature/tmin_daily_1981_2020_010.nc \
-    -o derivatives/regridded/precip_Peru-masked_1981-2015.nc \
-    -o derivatives/regridded/tmin__Peru-masked_1981-2015.nc \
+    -o derivatives/regridded/precip_1981-2015.nc \
+    -o derivatives/regridded/tmin_1981-2015.nc \
     "python code/regrid.py {inputs} {outputs}"
 
 datalad containers-run \
@@ -27,8 +27,8 @@ datalad containers-run \
     -m "regrid tmin onto RAIN4PE" \
     -i sourcedata/Precipitation/RAIN4PE_daily_0.1d_1981_2015_v1.0.nc \
     -i "sourcedata/Evapotranspiration/eo_daily_*.nc" \
-    -o derivatives/regridded/precip_Peru-masked_1981-2015.nc \
-    -o derivatives/regridded/evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/regridded/precip_1981-2015.nc \
+    -o derivatives/regridded/evapo_1981-2015.nc \
     "python code/regrid.py {inputs} {outputs}"
 """
 
