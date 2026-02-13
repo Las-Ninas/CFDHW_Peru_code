@@ -1,5 +1,14 @@
 """
 Combine all regridded datasets, and mask to Peru using a shapefile.
+
+Usage:
+
+datalad run \
+    -m "combine all regridded datasets and mask with shapefile of Peru" \
+    -i "derivatives/regridded/*.nc" \
+    -i "sourcedata/shapefiles/PER_adm/PER_adm0.*" \
+    -o derivatives/prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    "python code/combine.py {inputs} {outputs}"
 """
 
 import xarray as xr
@@ -36,11 +45,11 @@ if __name__ == "__main__":
     print("Clipping to overlapping region...")
     mask_3d = combined.to_array().notnull().all("variable")
     mask_spatial = mask_3d.all("time").compute()
-    combined_clipped = combined.where(mask_spatial, drop=True)
+    combined = combined.where(mask_spatial, drop=True)
 
     # use shapefile to mask Peru
-    ds_masked = mask_roi(combined_clipped, shape_file)
+    combined = mask_roi(combined, shape_file)
 
     # save to disk
     print("Saving to disk as netCDF...")
-    ds_masked.to_netcdf(path_combined)
+ss    combined.to_netcdf(path_combined)
