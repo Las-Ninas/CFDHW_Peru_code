@@ -1,6 +1,7 @@
 import argparse
 import xarray as xr
 import numpy as np
+import pandas as pd
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 from constants import *
@@ -91,7 +92,7 @@ def collect_events(event_series):
 def main():
     parser = argparse.ArgumentParser(description="Detect heatwaves using either 5d running average or none, all months or only warm months.")
     parser.add_argument('inputs', nargs=1, help='-i prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc')
-    parser.add_argument('outputs', nargs=4, help="-o threshold.nc -o mask.nc -o events.nc -o alternative-thresholds/")
+    parser.add_argument('outputs', nargs=4, help="-o threshold.nc -o mask.nc -o events_dataframe.pkl -o alternative-thresholds/")
     args = parser.parse_args()
 
     # inputs
@@ -100,7 +101,7 @@ def main():
     # outputs
     path_heatwave_threshold = args.outputs[0] # '../derivatives/heatwaves/heatwave_threshold.nc'
     path_heatwave_mask = args.outputs[1] # "../derivatives/heatwaves/heatwave_mask.nc"
-    path_heatwave_events = args.outputs[2] # "../derivatives/heatwaves/heatwave_events.npy"
+    path_events_dataframe = args.outputs[2] # "../derivatives/heatwaves/events_dataframe.pkl"
     threshold_dir = args.outputs[3] # "../derivatives/heatwaves/alternative-thresholds"
 
     # 1. LOAD DATA and mask for Peru
@@ -178,9 +179,29 @@ def main():
     # store only coordinates having values and ignore if there are no values
     hw_events = {coordinates[i]: results[i] for i in range (len(coordinates)) if results[i]!= {}}
 
-    # save as npy file
-    print("Saving heatwave events ...")
-    np.save(path_heatwave_events, hw_events, allow_pickle=True)
+    # build events dataframe with peak_date (time of max tmax during each event)
+    print("Building events dataframe ...")
+    records = []
+    for (lat, lon), events in hw_events.items():
+        tmax_pixel = temp.tmax.sel(lat=lat, lon=lon, method='nearest')
+        for j in range(len(events['start_dates'])):
+            sd = events['start_dates'][j]
+            ed = events['end_dates'][j]
+            tmax_event = tmax_pixel.sel(time=slice(sd, ed))
+            peak_date = tmax_event.time[tmax_event.argmax()].values
+            records.append({
+                'lat': float(lat),
+                'lon': float(lon),
+                'start_date': pd.Timestamp(sd),
+                'peak_date': pd.Timestamp(peak_date),
+                'end_date': pd.Timestamp(ed),
+                'duration': events['duration'][j],
+            })
+    df_events = pd.DataFrame(records)
+
+    # save as pickle
+    print("Saving events dataframe ...")
+    df_events.to_pickle(path_events_dataframe)
 
 if __name__ == "__main__":
     main()
