@@ -29,4 +29,5 @@ dependencies = [
     "ipykernel",
     "ipywidgets",
     "notebook",
+    "matplotlib-inline",
 ]
