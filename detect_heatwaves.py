@@ -195,7 +195,6 @@ def main():
                 'start_date': pd.Timestamp(sd),
                 'peak_date': pd.Timestamp(peak_date),
                 'end_date': pd.Timestamp(ed),
-                'duration': events['duration'][j],
             })
     df_events = pd.DataFrame(records)
 

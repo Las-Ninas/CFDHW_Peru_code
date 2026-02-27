@@ -258,8 +258,6 @@ def main():
                 'start_date': pd.Timestamp(events['start_dates'][j]),
                 'peak_date': pd.Timestamp(events['peak_dates'][j]),
                 'end_date': pd.Timestamp(events['end_dates'][j]),
-                'duration': events['duration'][j],
-                'min_percentile': events['min_percentile'][j],
             })
 
     df_events = pd.DataFrame(records)
