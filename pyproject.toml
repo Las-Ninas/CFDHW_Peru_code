@@ -1,0 +1,32 @@
+[project]
+name = "cfdhw-peru"
+version = "0.0.1"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "matplotlib",
+    "seaborn",
+    "pandas",
+    "scipy",
+    "scikit-learn",
+    "joblib",
+    "joblib-progress",
+    "s3fs",
+    "boto3",
+    "botocore",
+    "pooch",
+    "xarray",
+    "rioxarray",
+    "dask",
+    "netCDF4",
+    "zarr",
+    "cartopy",
+    "geopandas",
+    "spei",
+    "bottleneck",
+    "pymannkendall",
+    "jupyterlab",
+    "ipykernel",
+    "ipywidgets",
+    "notebook",
+]
