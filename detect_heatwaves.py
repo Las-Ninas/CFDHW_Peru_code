@@ -1,3 +1,19 @@
+"""
+Detect heatwaves from tmax/tmin using 90th percentile thresholds on
+5-day moving averages with minimum 3-day duration.
+
+Usage:
+
+datalad run \
+    -m "detect heatwaves" \
+    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/heatwaves/heatwave_threshold.nc \
+    -o derivatives/heatwaves/heatwave_mask.nc \
+    -o derivatives/heatwaves/events_dataframe.pkl \
+    -o derivatives/heatwaves/alternative-thresholds \
+    "python code/detect_heatwaves.py {inputs} {outputs}"
+"""
+
 import argparse
 import xarray as xr
 import numpy as np

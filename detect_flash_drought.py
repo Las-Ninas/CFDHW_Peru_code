@@ -1,12 +1,8 @@
 """
-Detect flash droughts using SPEI-5 percentile-based criteria.
-
-Computes SPEI-5 from precipitation minus evapotranspiration, then detects
-flash drought events per pixel based on Ford & Labosier (2017) criteria:
-  (a) SPEI percentile drops from >=40th to <=20th
-  (b) No more than one pentad with decline rate > -5th percentile
-  (c) Mean SPEI percentile <= 30th during the event
-  (d) Event ends when SPEI >= 20th percentile; minimum 3 time steps
+Detect flash droughts from SPEI-5 percentile-based criteria
+(Ford & Labosier, 2017). Computes SPEI-5 from precip minus evapo,
+then identifies events per pixel. Skips SPEI recomputation if
+spei_5.nc already exists (override with --recompute-spei).
 
 Usage:
 
