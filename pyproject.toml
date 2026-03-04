@@ -18,6 +18,7 @@ dependencies = [
     "xarray",
     "rioxarray",
     "dask",
+    "dask[distributed]",
     "netCDF4",
     "zarr",
     "cartopy",
