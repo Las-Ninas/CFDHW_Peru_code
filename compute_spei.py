@@ -1,3 +1,4 @@
+import argparse
 import numpy as np
 import pandas as pd
 import scipy.stats as sps
@@ -202,6 +203,17 @@ def compute_spei_dask_local(
 # --- Main execution ---
 if __name__ == "__main__":
 
+    # Step 0 -- parse inputs and outputs
+    parser = argparse.ArgumentParser(description="Compute SPEI using pentad.")
+    parser.add_argument('inputs', nargs=1, help="precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc")
+    parser.add_argument('outputs', nargs=1, help="spei_5.nc")
+    args = parser.parse_args()
+
+    # Load datset and compute the difference between precip and evapo
+    ds = xr.open_dataset(args.inputs[0])
+    pe = ds.pcp - ds.eo
+    pe = pe.where(pe.notnull())
+
     # Step 1 — Start local Dask client
     client = create_local_client()
 
@@ -223,4 +235,4 @@ if __name__ == "__main__":
     print(spei5_computed)
 
     # Step 5 - Save to netCDF
-    spei5_computed.to_netcdf("../derivatives/flash_droughts/spei_5.nc")
+    spei5_computed.to_netcdf(args.outputs[0])
