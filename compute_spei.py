@@ -211,7 +211,7 @@ if __name__ == "__main__":
 
     # Load datset and compute the difference between precip and evapo
     ds = xr.open_dataset(args.inputs[0])
-    pe = ds.pcp - ds.eo
+    pe = ds.precip - ds.evapo
     pe = pe.where(pe.notnull())
 
     # Step 1 — Start local Dask client
