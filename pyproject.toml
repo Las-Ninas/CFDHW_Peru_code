@@ -19,6 +19,7 @@ dependencies = [
     "rioxarray",
     "dask",
     "dask[distributed]",
+    "bokeh>=3.1.0",    
     "netCDF4",
     "zarr",
     "cartopy",
