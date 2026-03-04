@@ -221,3 +221,6 @@ if __name__ == "__main__":
     client.close()
     print("\nDone!")
     print(spei5_computed)
+
+    # Step 5 - Save to netCDF
+    spei5_computed.to_netcdf("../derivatives/flash_droughts/spei_5.nc")
