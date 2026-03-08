@@ -153,7 +153,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     ds = xr.open_dataset(args.inputs[0], chunks={"time": -1, "lat": 20, "lon": 20})
-    pe = ds.pcp - ds.eo
+    try:
+        pe = ds.precip - ds.evapo
+    except AttributeError:
+        pe = ds.pcp -ds.eo
     pe = pe.where(pe.notnull())
 
     client = create_local_client()
