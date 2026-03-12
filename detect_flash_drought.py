@@ -9,7 +9,7 @@ Usage:
 datalad run \
     -m "detect flash droughts" \
     -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
-    -o derivatives/flash_droughts/spei_5_updated.nc \
+    -i derivatives/flash_droughts/spei_5_updated.nc \
     -o derivatives/flash_droughts/flash_drought_mask.nc \
     -o derivatives/flash_droughts/events_dataframe.pkl \
     "python code/detect_flash_drought.py {inputs} {outputs}"
@@ -171,41 +171,16 @@ def main():
 
     # inputs
     path_data = args.inputs[0]
+    path_spei = args.inputs[1]
 
     # outputs
-    path_spei = args.inputs[1]
     path_fd_mask = args.outputs[0]
     path_events_dataframe = args.outputs[1]
 
     # 1. COMPUTE OR LOAD SPEI-5
-    # if os.path.exists(path_spei) and not args.recompute_spei:
     print(f"Loading existing SPEI from {path_spei} ...")
     spei = xr.open_dataarray(path_spei)
-    # else:
-    #     print("Loading dataset ...")
-    #     ds = xr.open_dataset(path_data)
-    #     pe = ds['precip'] - ds['evapo']
-    #     pe = pe.where(pe.notnull())
-    #
-    #     print("Computing SPEI-5 (this may take a while) ...")
-    #     pe_chunked = pe.chunk({"time": -1, "lat": 5, "lon": 5})
-    #
-    #     spei = xr.apply_ufunc(
-    #         xr_spei,
-    #         pe_chunked,
-    #         pe_chunked["time"],
-    #         input_core_dims=[["time"], ["time"]],
-    #         output_core_dims=[["time"]],
-    #         vectorize=True,
-    #         dask="parallelized",
-    #         output_dtypes=[np.float64],
-    #     )
-    #
-    #     print(f"Saving SPEI to {path_spei} ...")
-    #     os.makedirs(os.path.dirname(path_spei), exist_ok=True)
-    #     spei = spei.compute()
-    #     spei.name = "spei"
-    #     spei.to_netcdf(path_spei)
+    
 
     # 2. DETECT FLASH DROUGHT EVENTS
     print("Detecting flash drought events per pixel ...")
