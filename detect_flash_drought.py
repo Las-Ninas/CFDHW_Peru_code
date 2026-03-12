@@ -9,7 +9,7 @@ Usage:
 datalad run \
     -m "detect flash droughts" \
     -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
-    -o derivatives/flash_droughts/spei_5.nc \
+    -o derivatives/flash_droughts/spei_5_updated.nc \
     -o derivatives/flash_droughts/flash_drought_mask.nc \
     -o derivatives/flash_droughts/events_dataframe.pkl \
     "python code/detect_flash_drought.py {inputs} {outputs}"
@@ -162,7 +162,7 @@ def main():
         description="Detect flash droughts from SPEI-5."
     )
     parser.add_argument('inputs', nargs=2,
-                        help='-i precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc -i spei_5.nc')
+                        help='-i precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc -i spei_5_updated.nc')
     parser.add_argument('outputs', nargs=2,
                         help=' -o flash_drought_mask.nc -o events_dataframe.pkl')
     # parser.add_argument('--recompute-spei', action='store_true',
