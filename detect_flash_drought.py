@@ -8,7 +8,6 @@ Usage:
 
 datalad run \
     -m "detect flash droughts" \
-    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
     -i derivatives/flash_droughts/spei_5_updated.nc \
     -o derivatives/flash_droughts/flash_drought_mask.nc \
     -o derivatives/flash_droughts/events_dataframe.pkl \
@@ -161,8 +160,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Detect flash droughts from SPEI-5."
     )
-    parser.add_argument('inputs', nargs=2,
-                        help='-i precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc -i spei_5_updated.nc')
+    parser.add_argument('inputs', nargs=1,
+                        help='-i spei_5_updated.nc')
     parser.add_argument('outputs', nargs=2,
                         help=' -o flash_drought_mask.nc -o events_dataframe.pkl')
     # parser.add_argument('--recompute-spei', action='store_true',
@@ -170,8 +169,7 @@ def main():
     args = parser.parse_args()
 
     # inputs
-    path_data = args.inputs[0]
-    path_spei = args.inputs[1]
+    path_spei = args.inputs[0]
 
     # outputs
     path_fd_mask = args.outputs[0]
