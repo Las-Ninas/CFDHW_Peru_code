@@ -50,9 +50,6 @@ def flash_droughts_1d(spei_da):
     if spei_da.isnull().all():
         return {}, mask
 
-    spei_percentiles = norm.cdf(spei_da) * 100
-    decline_rate = spei_percentiles.diff(dim="time")
-
     start_dates = []
     end_dates = []
     durations = []
@@ -125,8 +122,6 @@ def main():
                         help='-i spei_5_updated.nc')
     parser.add_argument('outputs', nargs=2,
                         help=' -o flash_drought_mask.nc -o events_dataframe.pkl')
-    # parser.add_argument('--recompute-spei', action='store_true',
-    #                     help='Force recomputation of SPEI even if spei_5.nc exists')
     args = parser.parse_args()
 
     # inputs
@@ -144,6 +139,10 @@ def main():
     print("Detecting flash drought events per pixel ...")
     lats = spei.lat.values
     lons = spei.lon.values
+
+    # 3. MAP SPEI-5 VALUES TO PERCENTILE
+    spei_percentiles = norm.cdf(spei) * 100
+    decline_rate = spei_percentiles.diff(dim="time")
 
     with joblib_progress("Detecting flash droughts...",
                          total=len(lats) * len(lons)):
