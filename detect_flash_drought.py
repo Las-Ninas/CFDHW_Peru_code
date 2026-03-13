@@ -26,13 +26,13 @@ from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
 
-def flash_droughts_1d(spei_da):
+def flash_droughts_1d(spei_percentiles):
     """
     Detect flash drought events for a single pixel.
 
     Parameters
     ----------
-    spei_da : xarray.DataArray
+    spei_percentiles : xarray.DataArray
         1-D SPEI time series for one pixel.
 
     Returns
@@ -43,11 +43,11 @@ def flash_droughts_1d(spei_da):
     mask : numpy.ndarray
         Binary mask (1.0 = flash drought day, 0.0 = not).
     """
-    n = spei_da.sizes["time"]
+    n = spei_percentiles.sizes["time"]
     mask = np.zeros(n, dtype=float)
 
     # all-NaN pixel
-    if spei_da.isnull().all():
+    if spei_percentiles.isnull().all():
         return {}, mask
 
     start_dates = []
