@@ -26,13 +26,13 @@ from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
 
-def flash_droughts_1d(spei_percentiles):
+def flash_droughts_1d(spei_da, drate):
     """
     Detect flash drought events for a single pixel.
 
     Parameters
     ----------
-    spei_percentiles : xarray.DataArray
+    spei_da : xarray.DataArray
         1-D SPEI time series for one pixel.
 
     Returns
@@ -43,11 +43,11 @@ def flash_droughts_1d(spei_percentiles):
     mask : numpy.ndarray
         Binary mask (1.0 = flash drought day, 0.0 = not).
     """
-    n = spei_percentiles.sizes["time"]
+    n = spei_da.sizes["time"]
     mask = np.zeros(n, dtype=float)
 
     # all-NaN pixel
-    if spei_percentiles.isnull().all():
+    if spei_da.isnull().all():
         return {}, mask
 
     start_dates = []
@@ -60,12 +60,12 @@ def flash_droughts_1d(spei_percentiles):
     start_idx = None
     num_small_declines = 0
 
-    time_vals = spei_percentiles.time.values
+    time_vals = spei_da.time.values
 
     for i in range(1, n):
-        current_p = spei_percentiles.isel(time=i).item()
-        prev_p = spei_percentiles.isel(time=i - 1).item()
-        drate = decline_rate.isel(time=i - 1).item()
+        current_p = spei_da.isel(time=i).item()
+        prev_p = spei_da.isel(time=i - 1).item()
+        drate = drate.isel(time=i - 1).item()
 
         # detect event start (criterion a)
         if not in_event:
@@ -86,7 +86,7 @@ def flash_droughts_1d(spei_percentiles):
         # event termination (criterion d)
         if current_p >= 20:
             end_idx = i
-            event_pctl = spei_percentiles.isel(time=slice(start_idx, end_idx + 1))
+            event_pctl = spei_da.isel(time=slice(start_idx, end_idx + 1))
 
             # must last at least 3 time steps and mean <= 30th (criterion c)
             if event_pctl.sizes["time"] >= 3 and event_pctl.mean().item() <= 30:
@@ -155,7 +155,7 @@ def main():
     with joblib_progress("Detecting flash droughts...",
                          total=len(lats) * len(lons)):
         results = Parallel(n_jobs=-1)(
-            delayed(flash_droughts_1d)(spei.sel(lat=lat, lon=lon))
+            delayed(flash_droughts_1d)(spei_percentiles.sel(lat=lat, lon=lon), decline_rate.sel(lat=lat, lon=lon))
             for lat in lats for lon in lons
         )
 
