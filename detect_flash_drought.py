@@ -50,7 +50,7 @@ def flash_droughts_1d(spei_da):
     if spei_da.isnull().all():
         return {}, mask
 
-    spei_percentiles = norm.cdf(spei_da.spei5) * 100
+    spei_percentiles = norm.cdf(spei_da) * 100
     decline_rate = spei_percentiles.diff(dim="time")
 
     start_dates = []
