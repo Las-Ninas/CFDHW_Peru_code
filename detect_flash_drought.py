@@ -142,6 +142,14 @@ def main():
 
     # 3. MAP SPEI-5 VALUES TO PERCENTILE
     spei_percentiles = norm.cdf(spei) * 100
+    # Convert back to DataArray with same dimensions and coordinates
+    spei_percentiles = xr.DataArray(
+        spei_percentiles,
+        dims=spei.dims,
+        coords=spei.coords,
+        name='percentile',
+        attrs=spei.attrs.copy()  # Optional: copy attributes
+    )
     decline_rate = spei_percentiles.diff(dim="time")
 
     with joblib_progress("Detecting flash droughts...",
