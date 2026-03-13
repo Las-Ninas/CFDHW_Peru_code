@@ -19,50 +19,11 @@ import os
 
 import numpy as np
 import pandas as pd
-import scipy.stats as sps
+from scipy.stats import norm
 import spei as si
 import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
-
-
-def xr_spei(pe_1d, time, timescale=5):
-    """Compute SPEI for a single pixel time series."""
-    pe_1d = np.asarray(pe_1d, dtype=np.float64)
-
-    valid = np.isfinite(pe_1d)
-    if valid.sum() < max(24, timescale * 3):
-        return np.full(pe_1d.shape[0], np.nan, dtype=np.float64)
-
-    s = pd.Series(pe_1d, index=pd.DatetimeIndex(time))
-
-    # rolling accumulation pre-check
-    acc = s.rolling(timescale).sum()
-    acc_valid = acc.dropna()
-    if acc_valid.size < 12:
-        return np.full(pe_1d.shape[0], np.nan, dtype=np.float64)
-
-    # variance check — avoid distribution-fit failures
-    if np.nanstd(acc_valid.values) < 1e-6:
-        return np.full(pe_1d.shape[0], np.nan, dtype=np.float64)
-
-    # clip extremes to avoid SciPy overflow
-    acc = acc.clip(-1e6, 1e6)
-
-    try:
-        out = si.spei(s, timescale=timescale)
-        out = np.asarray(out, dtype=np.float64)
-
-        # length guard
-        if out.shape[0] != pe_1d.shape[0]:
-            res = np.full(pe_1d.shape[0], np.nan, dtype=np.float64)
-            res[-out.shape[0]:] = out
-            return res
-
-        return out
-
-    except Exception:
-        return np.full(pe_1d.shape[0], np.nan, dtype=np.float64)
 
 
 def flash_droughts_1d(spei_da):
@@ -89,7 +50,7 @@ def flash_droughts_1d(spei_da):
     if spei_da.isnull().all():
         return {}, mask
 
-    spei_percentiles = spei_da.rank(dim="time", pct=True) * 100
+    spei_percentiles = norm.cdf(spei_da.spei5) * 100
     decline_rate = spei_percentiles.diff(dim="time")
 
     start_dates = []
@@ -178,7 +139,6 @@ def main():
     # 1. COMPUTE OR LOAD SPEI-5
     print(f"Loading existing SPEI from {path_spei} ...")
     spei = xr.open_dataarray(path_spei)
-    
 
     # 2. DETECT FLASH DROUGHT EVENTS
     print("Detecting flash drought events per pixel ...")
