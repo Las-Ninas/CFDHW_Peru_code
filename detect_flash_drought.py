@@ -7,11 +7,12 @@ spei_5.nc already exists (override with --recompute-spei).
 Usage:
 
 datalad run \
-    -m "detect flash droughts" \
-    -i derivatives/flash_droughts/spei_5_updated.nc \
-    -o derivatives/flash_droughts/flash_drought_mask.nc \
-    -o derivatives/flash_droughts/events_dataframe.pkl \
-    "python code/detect_flash_drought.py {inputs} {outputs}"
+          -m "detect flash droughts" \
+          -i derivatives/flash_droughts/spei5.nc \
+          -o derivatives/flash_droughts/flash_drought_mask.nc \
+          -o derivatives/flash_droughts/events_dataframe.pkl \
+          "python code/detect_flash_drought.py {inputs} {outputs}"
+
 """
 
 import argparse
