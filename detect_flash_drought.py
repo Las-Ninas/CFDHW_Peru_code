@@ -65,7 +65,7 @@ def flash_droughts_1d(spei_da, drate):
     for i in range(1, n):
         current_p = spei_da.isel(time=i).item()
         prev_p = spei_da.isel(time=i - 1).item()
-        drate = drate.isel(time=i - 1).item()
+        dr = drate.isel(time=i - 1).item()
 
         # detect event start (criterion a)
         if not in_event:
@@ -76,7 +76,7 @@ def flash_droughts_1d(spei_da, drate):
             continue
 
         # track decline rates inside event (criterion b)
-        if drate > -5:
+        if dr > -5:
             num_small_declines += 1
 
         if num_small_declines > 1:
