@@ -72,9 +72,9 @@ def flash_droughts_1d(pctl):
         if below20[i] and not below20[i - 1]:
             crossings.append(i)
 
-    last_end = -1  # track end of last accepted event to skip overlaps
+    consumed_up_to = -1  # track end of last accepted event to skip overlaps
     for cross_idx in crossings:
-        if cross_idx <= last_end:
+        if cross_idx <= consumed_up_to:
             continue
 
         # 2. walk backwards to find last value >= 40
@@ -83,7 +83,7 @@ def flash_droughts_1d(pctl):
             if pctl[k] >= 40:
                 start_idx = k + 1  # day after the >= 40 value
                 break
-        if start_idx is None:
+        if start_idx is None or start_idx <= consumed_up_to:
             continue
 
         # 3. find end_date: last consecutive day <= 20 from crossing
@@ -131,7 +131,7 @@ def flash_droughts_1d(pctl):
         min_percentiles.append(event_pctl[peak_rel])
         peak_idxs.append(peak_idx)
         mask[start_idx:end_idx + 1] = 1.0
-        last_end = end_idx
+        consumed_up_to = end_idx
 
     events = {}
     if start_idxs:
