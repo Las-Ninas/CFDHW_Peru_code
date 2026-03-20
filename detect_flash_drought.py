@@ -1,8 +1,6 @@
 """
-Detect flash droughts from SPEI-5 percentile-based criteria
-(Ford & Labosier, 2017). Computes SPEI-5 from precip minus evapo,
-then identifies events per pixel. Skips SPEI recomputation if
-spei_5.nc already exists (override with --recompute-spei).
+Detect flash droughts from pentad-SPEI percentile-based criteria
+(Fu & Wang, 2022; doi:10.1029/2022JD037152).
 
 Usage:
 
@@ -27,90 +25,112 @@ from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
 
-def flash_droughts_1d(spei_da, drate):
+def flash_droughts_1d(pctl, drate):
     """
-    Detect flash drought events for a single pixel.
+    Detect flash drought events for a single pixel following
+    Fu & Wang (2022, doi:10.1029/2022JD037152).
+
+    Criteria
+    --------
+    (a) Pentad-SPEI percentile drops from >=40th to <=20th.
+    (b) From start to peak, no more than one pentad with
+        decline rate < 5 pctl pts.
+    (c) Mean pentad-SPEI percentile of the event <= 30th.
+    (d) Event ends at the pentad *before* recovery to >=20th;
+        minimum duration of 3 pentads.
 
     Parameters
     ----------
-    spei_da : xarray.DataArray
-        1-D SPEI time series for one pixel.
+    pctl : numpy.ndarray
+        1-D SPEI percentile values for one pixel.
+    drate : numpy.ndarray
+        1-D pentad-to-pentad change in SPEI percentile.
 
     Returns
     -------
     events : dict
-        Keys: start_dates, end_dates, duration, min_percentile, peak_dates.
-        Empty dict if no events found.
+        Keys: start_dates, end_dates, duration, min_percentile,
+        peak_dates. Empty dict if no events found.
     mask : numpy.ndarray
         Binary mask (1.0 = flash drought day, 0.0 = not).
     """
-    n = spei_da.sizes["time"]
+    n = len(pctl)
     mask = np.zeros(n, dtype=float)
 
     # all-NaN pixel
-    if spei_da.isnull().all():
+    if np.all(np.isnan(pctl)):
         return {}, mask
 
-    start_dates = []
-    end_dates = []
+    start_idxs = []
+    end_idxs = []
     durations = []
     min_percentiles = []
-    peak_dates = []
+    peak_idxs = []
 
-    in_event = False
-    start_idx = None
-    num_small_declines = 0
-
-    time_vals = spei_da.time.values
-
+    # 1. find crossings: transitions from >20 to <=20
+    below20 = pctl <= 20
+    crossings = []
     for i in range(1, n):
-        current_p = spei_da.isel(time=i).item()
-        prev_p = spei_da.isel(time=i - 1).item()
-        dr = drate.isel(time=i - 1).item()
+        if below20[i] and not below20[i - 1]:
+            crossings.append(i)
 
-        # detect event start (criterion a)
-        if not in_event:
-            if prev_p >= 40 and current_p <= 20:
-                in_event = True
-                start_idx = i - 1
-                num_small_declines = 0
+    for cross_idx in crossings:
+        # 2. walk backwards to find last value >= 40
+        start_idx = None
+        for k in range(cross_idx - 1, -1, -1):
+            if pctl[k] >= 40:
+                start_idx = k + 1  # day after the >= 40 value
+                break
+        if start_idx is None:
             continue
 
-        # track decline rates inside event (criterion b)
-        if dr > -5:
-            num_small_declines += 1
+        # 3. find end_date: last consecutive day <= 20 from crossing
+        end_idx = cross_idx
+        for k in range(cross_idx + 1, n):
+            if pctl[k] <= 20:
+                end_idx = k
+            else:
+                break
 
-        if num_small_declines > 1:
-            in_event = False
+        # 4. find peak (minimum SPEI percentile) within event
+        event_pctl = pctl[start_idx:end_idx + 1]
+        peak_rel = np.nanargmin(event_pctl)
+        peak_idx = start_idx + peak_rel
+
+        # criterion (b): from start to peak, at most one pentad
+        # with decline rate < 5 pctl pts.
+        # drate[k] = pctl[k+1] - pctl[k], so the rate leading into
+        # index j is drate[j-1]. Development phase covers the steps
+        # leading into start_idx through peak_idx.
+        dev_start = max(start_idx - 1, 0)
+        dev_rates = drate[dev_start:peak_idx]
+        num_slow = np.sum(dev_rates > -5)
+        if num_slow > 1:
             continue
 
-        # event termination (criterion d)
-        if current_p >= 20:
-            end_idx = i
-            event_pctl = spei_da.isel(time=slice(start_idx, end_idx + 1))
+        # criterion (d): duration >= 3 pentads
+        duration = end_idx - start_idx + 1
+        if duration < 3:
+            continue
 
-            # must last at least 3 time steps and mean <= 30th (criterion c)
-            if event_pctl.sizes["time"] >= 3 and event_pctl.mean().item() <= 30:
-                start_dates.append(time_vals[start_idx])
-                end_dates.append(time_vals[end_idx])
-                durations.append(event_pctl.sizes["time"])
-                min_percentiles.append(event_pctl.min().item())
+        # criterion (c): mean percentile <= 30
+        if np.nanmean(event_pctl) > 30:
+            continue
 
-                # peak_date = time of minimum SPEI percentile during event
-                peak_idx = int(event_pctl.argmin().values)
-                peak_dates.append(event_pctl.time.values[peak_idx])
-
-                mask[start_idx:end_idx + 1] = 1.0
-
-            in_event = False
+        start_idxs.append(start_idx)
+        end_idxs.append(end_idx)
+        durations.append(duration)
+        min_percentiles.append(event_pctl[peak_rel])
+        peak_idxs.append(peak_idx)
+        mask[start_idx:end_idx + 1] = 1.0
 
     events = {}
-    if start_dates:
-        events['start_dates'] = start_dates
-        events['end_dates'] = end_dates
+    if start_idxs:
+        events['start_idxs'] = start_idxs
+        events['end_idxs'] = end_idxs
+        events['peak_idxs'] = peak_idxs
         events['duration'] = durations
         events['min_percentile'] = min_percentiles
-        events['peak_dates'] = peak_dates
 
     return events, mask
 
@@ -142,30 +162,30 @@ def main():
     lons = spei.lon.values
 
     # 3. MAP SPEI-5 VALUES TO PERCENTILE
-    spei_percentiles = norm.cdf(spei) * 100
-    # Convert back to DataArray with same dimensions and coordinates
-    spei_percentiles = xr.DataArray(
-        spei_percentiles,
-        dims=spei.dims,
-        coords=spei.coords,
-        name='percentile',
-        attrs=spei.attrs.copy()  # Optional: copy attributes
-    )
-    decline_rate = spei_percentiles.diff(dim="time")
+    spei_percentiles = norm.cdf(spei.values) * 100
+    decline_rate = np.diff(spei_percentiles, axis=0)
+
+    # spei has dims (time, lat, lon)
+    time_axis = 0
+    n_time = spei_percentiles.shape[time_axis]
 
     with joblib_progress("Detecting flash droughts...",
                          total=len(lats) * len(lons)):
         results = Parallel(n_jobs=-1)(
-            delayed(flash_droughts_1d)(spei_percentiles.sel(lat=lat, lon=lon), decline_rate.sel(lat=lat, lon=lon))
-            for lat in lats for lon in lons
+            delayed(flash_droughts_1d)(
+                spei_percentiles[:, ilat, ilon],
+                decline_rate[:, ilat, ilon],
+            )
+            for ilat in range(len(lats)) for ilon in range(len(lons))
         )
 
-    # 3. BUILD BOOLEAN MASK
+    # 4. BUILD BOOLEAN MASK
     print("Building flash drought mask ...")
     events_list = [r[0] for r in results]
     mask_list = [r[1] for r in results]
 
-    mask_3d = np.array(mask_list).reshape(len(lats), len(lons), len(spei.time))
+    time_vals = spei.time.values
+    mask_3d = np.array(mask_list).reshape(len(lats), len(lons), n_time)
     fd_mask = xr.DataArray(
         mask_3d,
         coords=[spei.lat, spei.lon, spei.time],
@@ -177,7 +197,7 @@ def main():
     os.makedirs(os.path.dirname(path_fd_mask), exist_ok=True)
     fd_mask.to_netcdf(path_fd_mask)
 
-    # 4. BUILD EVENTS DATAFRAME
+    # 5. BUILD EVENTS DATAFRAME
     print("Building events dataframe ...")
     coordinates = [(lat, lon) for lat in lats for lon in lons]
     fd_events = {
@@ -188,13 +208,13 @@ def main():
 
     records = []
     for (lat, lon), events in fd_events.items():
-        for j in range(len(events['start_dates'])):
+        for j in range(len(events['start_idxs'])):
             records.append({
                 'lat': float(lat),
                 'lon': float(lon),
-                'start_date': pd.Timestamp(events['start_dates'][j]),
-                'peak_date': pd.Timestamp(events['peak_dates'][j]),
-                'end_date': pd.Timestamp(events['end_dates'][j]),
+                'start_date': pd.Timestamp(time_vals[events['start_idxs'][j]]),
+                'peak_date': pd.Timestamp(time_vals[events['peak_idxs'][j]]),
+                'end_date': pd.Timestamp(time_vals[events['end_idxs'][j]]),
             })
 
     df_events = pd.DataFrame(records)
