@@ -25,7 +25,7 @@ from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
 
-def flash_droughts_1d(pctl, drate):
+def flash_droughts_1d(pctl):
     """
     Detect flash drought events for a single pixel following
     Fu & Wang (2022, doi:10.1029/2022JD037152).
@@ -33,18 +33,16 @@ def flash_droughts_1d(pctl, drate):
     Criteria
     --------
     (a) Pentad-SPEI percentile drops from >=40th to <=20th.
-    (b) From start to peak, no more than one pentad with
+    (b) From start to peak, no more than one 5-day window with
         decline rate < 5 pctl pts.
     (c) Mean pentad-SPEI percentile of the event <= 30th.
     (d) Event ends at the pentad *before* recovery to >=20th;
-        minimum duration of 3 pentads.
+        minimum duration of 3 pentads (15 days).
 
     Parameters
     ----------
     pctl : numpy.ndarray
         1-D SPEI percentile values for one pixel.
-    drate : numpy.ndarray
-        1-D pentad-to-pentad change in SPEI percentile.
 
     Returns
     -------
@@ -101,14 +99,15 @@ def flash_droughts_1d(pctl, drate):
         peak_rel = np.nanargmin(event_pctl)
         peak_idx = start_idx + peak_rel
 
-        # criterion (b): from start to peak, at most one pentad
-        # with decline rate < 5 pctl pts.
-        # drate[k] = pctl[k+1] - pctl[k], so the rate leading into
-        # index j is drate[j-1]. Development phase covers the steps
-        # leading into start_idx through peak_idx.
-        dev_start = max(start_idx - 1, 0)
-        dev_rates = drate[dev_start:peak_idx]
-        num_slow = np.sum(dev_rates > -5)
+        # criterion (b): from start to peak, sample every 5 days
+        # and check that the decline rate per pentad is >= 5 pctl pts.
+        # At most one pentad window is allowed with decline < 5.
+        pentad_points = list(range(start_idx, peak_idx + 1, 5))
+        if pentad_points[-1] != peak_idx:
+            pentad_points.append(peak_idx)
+        pentad_vals = pctl[pentad_points]
+        pentad_changes = np.diff(pentad_vals)
+        num_slow = np.sum(pentad_changes > -5)
         if num_slow > 1:
             continue
 
@@ -169,16 +168,12 @@ def main():
     # 3. MAP SPEI-5 VALUES TO PERCENTILE
     # spei has dims (lat, lon, time)
     spei_percentiles = norm.cdf(spei.values) * 100
-    decline_rate = np.diff(spei_percentiles, axis=2)
     n_time = spei_percentiles.shape[2]
 
     with joblib_progress("Detecting flash droughts...",
                          total=len(lats) * len(lons)):
         results = Parallel(n_jobs=-1)(
-            delayed(flash_droughts_1d)(
-                spei_percentiles[ilat, ilon, :],
-                decline_rate[ilat, ilon, :],
-            )
+            delayed(flash_droughts_1d)(spei_percentiles[ilat, ilon, :])
             for ilat in range(len(lats)) for ilon in range(len(lons))
         )
 
