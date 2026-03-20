@@ -86,13 +86,19 @@ def flash_droughts_1d(pctl):
         if start_idx is None or start_idx <= consumed_up_to:
             continue
 
-        # 3. find end_date: last consecutive day <= 20 from crossing
+        # 3. find end_date: last consecutive day <= 20 from crossing.
+        #    Allow gaps of up to 4 consecutive days above 20th pctl
+        #    (sub-pentad noise that Fu & Wang's 5-day data would not resolve).
         end_idx = cross_idx
+        gap = 0
         for k in range(cross_idx + 1, n):
             if pctl[k] <= 20:
                 end_idx = k
+                gap = 0
             else:
-                break
+                gap += 1
+                if gap > 4:
+                    break
 
         # 4. find peak (minimum SPEI percentile) within event
         event_pctl = pctl[start_idx:end_idx + 1]
