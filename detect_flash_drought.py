@@ -162,19 +162,17 @@ def main():
     lons = spei.lon.values
 
     # 3. MAP SPEI-5 VALUES TO PERCENTILE
+    # spei has dims (lat, lon, time)
     spei_percentiles = norm.cdf(spei.values) * 100
-    decline_rate = np.diff(spei_percentiles, axis=0)
-
-    # spei has dims (time, lat, lon)
-    time_axis = 0
-    n_time = spei_percentiles.shape[time_axis]
+    decline_rate = np.diff(spei_percentiles, axis=2)
+    n_time = spei_percentiles.shape[2]
 
     with joblib_progress("Detecting flash droughts...",
                          total=len(lats) * len(lons)):
         results = Parallel(n_jobs=-1)(
             delayed(flash_droughts_1d)(
-                spei_percentiles[:, ilat, ilon],
-                decline_rate[:, ilat, ilon],
+                spei_percentiles[ilat, ilon, :],
+                decline_rate[ilat, ilon, :],
             )
             for ilat in range(len(lats)) for ilon in range(len(lons))
         )
