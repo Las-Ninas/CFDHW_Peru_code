@@ -74,7 +74,11 @@ def flash_droughts_1d(pctl, drate):
         if below20[i] and not below20[i - 1]:
             crossings.append(i)
 
+    last_end = -1  # track end of last accepted event to skip overlaps
     for cross_idx in crossings:
+        if cross_idx <= last_end:
+            continue
+
         # 2. walk backwards to find last value >= 40
         start_idx = None
         for k in range(cross_idx - 1, -1, -1):
@@ -108,9 +112,9 @@ def flash_droughts_1d(pctl, drate):
         if num_slow > 1:
             continue
 
-        # criterion (d): duration >= 3 pentads
+        # criterion (d): duration >= 3 pentads (15 days with daily data)
         duration = end_idx - start_idx + 1
-        if duration < 3:
+        if duration < 15:
             continue
 
         # criterion (c): mean percentile <= 30
@@ -123,6 +127,7 @@ def flash_droughts_1d(pctl, drate):
         min_percentiles.append(event_pctl[peak_rel])
         peak_idxs.append(peak_idx)
         mask[start_idx:end_idx + 1] = 1.0
+        last_end = end_idx
 
     events = {}
     if start_idxs:
