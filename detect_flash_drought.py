@@ -101,13 +101,18 @@ def flash_droughts_1d(pctl):
 
         # criterion (b): from start to peak, sample every 5 days
         # and check that the decline rate per pentad is >= 5 pctl pts.
-        # At most one pentad window is allowed with decline < 5.
+        # If the last window is shorter than 5 days, scale the
+        # threshold proportionally (e.g. 3 days → 3 pctl pts).
+        # At most one window is allowed with insufficient decline.
         pentad_points = list(range(start_idx, peak_idx + 1, 5))
         if pentad_points[-1] != peak_idx:
             pentad_points.append(peak_idx)
         pentad_vals = pctl[pentad_points]
         pentad_changes = np.diff(pentad_vals)
-        num_slow = np.sum(pentad_changes > -5)
+        window_days = np.diff(pentad_points)
+        # 5 pctl pts per 5 days = 1 pctl pt per day
+        thresholds = window_days.astype(float)
+        num_slow = np.sum(pentad_changes > -thresholds)
         if num_slow > 1:
             continue
 
