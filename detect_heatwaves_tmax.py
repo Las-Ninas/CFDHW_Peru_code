@@ -176,7 +176,7 @@ def main():
 
     # save primary mask (5d_all)
     print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
-    hw_mask = hw_masks[2]
+    hw_mask = hw_masks[2].load()
     hw_mask.to_netcdf(path_heatwave_mask)
     threshold_5d_all.to_netcdf(path_heatwave_threshold)
 
