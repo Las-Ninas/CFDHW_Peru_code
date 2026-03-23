@@ -165,6 +165,10 @@ def main():
             detect_heatwave(temp_list[i], thresholds[i])
         )
 
+    # load all masks into memory before writing to avoid HDF errors with lazy dask arrays
+    print("Loading all masks into memory ...")
+    hw_masks = [m.load() for m in hw_masks]
+
     # save alternative thresholds
     print("Saving the boolean masks to disk ...")
     filenames = ['hw_mask_th_1d_all.nc', 'hw_mask_th_1d_warm.nc', 'hw_mask_th_5d_all.nc', 'hw_mask_th_5d_warm.nc']
@@ -176,7 +180,7 @@ def main():
 
     # save primary mask (5d_all)
     print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
-    hw_mask = hw_masks[2].load()
+    hw_mask = hw_masks[2]
     hw_mask.to_netcdf(path_heatwave_mask)
     threshold_5d_all.to_netcdf(path_heatwave_threshold)
 
