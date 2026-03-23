@@ -140,16 +140,16 @@ def main():
     # 3. COMPUTE 90th PERCENTILE THRESHOLD (CLIMATOLOGY)
     print("Calculating the thresholds ...")
     # Option A: based on the entire period, daily values
-    threshold_1d_all = ref.quantile(0.90, dim="time")
+    threshold_1d_all = ref.quantile(0.90, dim="time").drop_vars("quantile")
 
     # Option B: based on the entire period, pentad values
-    threshold_5d_all = ref_5d.quantile(0.90, dim="time")
+    threshold_5d_all = ref_5d.quantile(0.90, dim="time").drop_vars("quantile")
 
     # Option C: based on warm months only, daily values
-    threshold_1d_warm = ref_warm.quantile(0.90, dim="time")
+    threshold_1d_warm = ref_warm.quantile(0.90, dim="time").drop_vars("quantile")
 
     # Option D: based on warm months only, pentad values
-    threshold_5d_warm = ref_5d_warm.quantile(0.90, dim="time")
+    threshold_5d_warm = ref_5d_warm.quantile(0.90, dim="time").drop_vars("quantile")
 
     # 4. IDENTIFY HEATWAVE DAYS
     print("Computing the boolean masks for each threshold ...")
