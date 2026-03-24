@@ -87,12 +87,12 @@ def detect_heatwave(ds, th):
 def collect_events(event_series):
     events = {}
     if event_series.sum() > 3:
-        start_dates = event_series['time'][1:][event_series.diff(dim='time') == 1]
-        end_dates = event_series['time'][1:][event_series.diff(dim='time') == -1]
+        start_dates = event_series['time'][1:][event_series.diff(dim='time') == 1].values
+        end_dates = event_series['time'][1:][event_series.diff(dim='time') == -1].values
         if end_dates[0] < start_dates[0]:
-            start_dates = np.append(event_series['time'][0], start_dates)
+            start_dates = np.append(event_series['time'].values[0], start_dates)
         if end_dates[-1] < start_dates[-1]:
-            end_dates = np.append(end_dates, event_series['time'][-1])
+            end_dates = np.append(end_dates, event_series['time'].values[-1])
         duration = [int((end_dates[i] - start_dates[i]) / np.timedelta64(1, 'D')) for i in range(len(start_dates))]
         events['start_dates'] = start_dates
         events['end_dates'] = end_dates
@@ -157,30 +157,23 @@ def main():
     temp_list = [temp, temp, temp_5d, temp_5d]
     labels = ['threshold_1d_all', 'threshold_1d_warm', 'threshold_5d_all', 'threshold_5d_warm']
 
-    hw_masks = []
+    filenames = ['hw_mask_th_1d_all.nc', 'hw_mask_th_1d_warm.nc', 'hw_mask_th_5d_all.nc', 'hw_mask_th_5d_warm.nc']
+    hw_mask = None
 
+    # detect, load and save each mask one at a time to avoid loading all into memory simultaneously
     for i in range(len(thresholds)):
         print(f"Detecting heatwaves for {labels[i]} ...")
-        hw_masks.append(
-            detect_heatwave(temp_list[i], thresholds[i])
-        )
-
-    # load all masks into memory before writing to avoid HDF errors with lazy dask arrays
-    print("Loading all masks into memory ...")
-    hw_masks = [m.load() for m in hw_masks]
-
-    # save alternative thresholds
-    print("Saving the boolean masks to disk ...")
-    filenames = ['hw_mask_th_1d_all.nc', 'hw_mask_th_1d_warm.nc', 'hw_mask_th_5d_all.nc', 'hw_mask_th_5d_warm.nc']
-    for hw_mask, name in zip(hw_masks, filenames):
-        hw_mask.to_netcdf(f"{threshold_dir}/{name}")
+        hw_mask_i = detect_heatwave(temp_list[i], thresholds[i]).load().astype('float32')
+        hw_mask_i.to_netcdf(f"{threshold_dir}/{filenames[i]}")
+        if i == 2:
+            hw_mask = hw_mask_i  # keep primary mask (5d_all) for downstream steps
 
     for th, name in zip(thresholds, labels):
-        th.to_netcdf(f"{threshold_dir}/{name}")
+        th.to_netcdf(f"{threshold_dir}/{name}", engine='netcdf4')
 
     # save primary mask (5d_all)
     print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
-    hw_mask = hw_masks[2]
+
     hw_mask.to_netcdf(path_heatwave_mask)
     threshold_5d_all.to_netcdf(path_heatwave_threshold)
 
