@@ -195,6 +195,9 @@ def main():
 
     time_vals = spei.time.values
     mask_3d = np.array(mask_list).reshape(len(lats), len(lons), n_time)
+    # Set invalid (all-NaN SPEI) pixels to NaN instead of 0
+    invalid = np.all(np.isnan(spei_percentiles), axis=2)
+    mask_3d[invalid] = np.nan
     fd_mask = xr.DataArray(
         mask_3d,
         coords=[spei.lat, spei.lon, spei.time],
