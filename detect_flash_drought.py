@@ -203,7 +203,7 @@ def main():
         coords=[spei.lat, spei.lon, spei.time],
         dims=['lat', 'lon', 'time'],
         name='flash_drought'
-    )
+    ).transpose('time', 'lat', 'lon')
 
     print(f"Saving flash drought mask to {path_fd_mask} ...")
     os.makedirs(os.path.dirname(path_fd_mask), exist_ok=True)

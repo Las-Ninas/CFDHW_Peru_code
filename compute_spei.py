@@ -172,4 +172,4 @@ if __name__ == "__main__":
     print("\nDone!")
     print(spei5_computed)
     spei5_computed.name = "spei5"
-    spei5_computed.to_netcdf(args.outputs[0])
+    spei5_computed.transpose('time', 'lat', 'lon').to_netcdf(args.outputs[0])

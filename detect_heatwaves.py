@@ -176,14 +176,14 @@ def main():
     print("Saving the boolean masks to disk ...")
     filenames = ['hw_mask_th_1d_all.nc', 'hw_mask_th_1d_warm.nc', 'hw_mask_th_5d_all.nc', 'hw_mask_th_5d_warm.nc']
     for hw_mask, name in zip(hw_masks, filenames):
-        hw_mask.to_netcdf(f"{threshold_dir}/{name}")
+        hw_mask.transpose('time', 'lat', 'lon').to_netcdf(f"{threshold_dir}/{name}")
 
     for th, name in zip(thresholds, labels):
         th.to_netcdf(f"{threshold_dir}/{name}")
 
     # save the hw_mask_th_5d_all.nc as heatwave_mask.nc as well (that's the winner!)
     print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
-    hw_mask = hw_masks[2]
+    hw_mask = hw_masks[2].transpose('time', 'lat', 'lon')
     hw_mask.to_netcdf(path_heatwave_mask)
     threshold_5d_all.to_netcdf(path_heatwave_threshold)
 
