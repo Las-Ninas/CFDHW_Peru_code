@@ -1,8 +1,12 @@
 import argparse
+import warnings
 import numpy as np
 import pandas as pd
 import scipy.stats as sps
 from scipy.stats import kstest
+
+warnings.filterwarnings("ignore", message="invalid value encountered in log",
+                        category=RuntimeWarning, module=r"scipy\.stats")
 import xarray as xr
 import spei as si
 from dask.distributed import Client, get_worker
