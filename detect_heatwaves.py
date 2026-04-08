@@ -1,6 +1,10 @@
 """
-Detect heatwaves from tmax/tmin using 90th percentile thresholds on
-5-day moving averages with minimum 3-day duration.
+Detect heatwaves using 90th percentile thresholds on 5-day moving averages
+with minimum 3-day duration.
+
+By default, uses the joint Tmax+Tmin criterion (both must exceed their
+respective 90th percentile).  With --tmax-only, uses only Tmax
+(WMO standard criterion).
 
 Usage:
 
@@ -12,211 +16,342 @@ datalad run \
     -o derivatives/heatwaves/events_dataframe.pkl \
     -o derivatives/heatwaves/alternative-thresholds \
     "python code/detect_heatwaves.py {inputs} {outputs}"
+
+datalad run \
+    -m "detect heatwaves tmax-only" \
+    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/heatwaves_tmax/heatwave_threshold.nc \
+    -o derivatives/heatwaves_tmax/heatwave_mask.nc \
+    -o derivatives/heatwaves_tmax/events_dataframe.pkl \
+    -o derivatives/heatwaves_tmax/alternative-thresholds \
+    "python code/detect_heatwaves.py --tmax-only {inputs} {outputs}"
 """
 
 import argparse
-import xarray as xr
+import os
+
 import numpy as np
 import pandas as pd
+import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
+
 from constants import *
 
 
-def detect_heatwave_1d(timeseries):
+# ---------------------------------------------------------------------------
+# Pure-numpy helpers
+# ---------------------------------------------------------------------------
+
+def rolling_mean_5d(arr):
+    """Centered 5-day rolling mean along axis 0. NaN at first/last 2 positions.
+
+    Uses cumulative sums for O(n) performance regardless of window size.
+    NaN pixels (all-NaN in time) propagate correctly via cumsum.
     """
-    This function returns NaN values for a timeseries that contains only NaN values.
-    """
-    # Convert to float array to properly handle NaN
-    timeseries = np.asarray(timeseries, dtype=float)
-
-    # Check if this entire pixel is invalid (all NaN)
-    if np.all(np.isnan(timeseries)):
-        return np.full_like(timeseries, np.nan, dtype=float)
-
-    # Create output array initialized with 0.0
-    heatwave_mask = np.zeros_like(timeseries, dtype=float)
-
-    # Create boolean mask: True where arr is True AND not NaN
-    valid_heatwave_mask = (~np.isnan(timeseries)) & (timeseries > 0.5)
-
-    # Apply the detection criteria
-    duration = 0
-    for i in range(len(valid_heatwave_mask)):
-        if valid_heatwave_mask[i]:
-            duration += 1
-        else:
-            if duration >= 3:
-                heatwave_mask[i - duration:i] = 1.0
-            duration = 0
-
-    if duration >= 3:
-        heatwave_mask[len(valid_heatwave_mask) - duration:] = 1.0
-
-    return heatwave_mask
-
-
-def detect_heatwave(ds, th):
-    """
-    This function also return NaN values for invalid coordinates.
-    """
-    # Create boolean mask properly handling NaN
-    tmax_condition = ds['tmax'] > th['tmax']
-    tmin_condition = ds['tmin'] > th['tmin']
-
-    # Combine conditions - this will preserve NaN where both are NaN
-    hw_bool = xr.full_like(ds['tmax'], np.nan, dtype=float)
-    mask_valid = ds['tmax'].notnull() & ds['tmin'].notnull()
-    hw_bool = xr.where(
-        mask_valid,
-        (ds['tmax'] > th['tmax']) & (ds['tmin'] > th['tmin']),
-        np.nan
+    cumsum = np.cumsum(arr, axis=0)
+    padded = np.concatenate(
+        [np.zeros((1,) + arr.shape[1:], dtype=arr.dtype), cumsum], axis=0
     )
-
-    # Calculated 3d mask
-    heatwave_mask = xr.apply_ufunc(
-        detect_heatwave_1d,
-        hw_bool,
-        input_core_dims=[["time"]],
-        output_core_dims=[["time"]],
-        vectorize=True,
-        output_dtypes=[float],
-        dask="parallelized",
-        dataset_fill_value=np.nan,
-        join='exact'
-    ).rename('heatwave')
-
-    return heatwave_mask
+    out = np.full_like(arr, np.nan)
+    out[2:-2] = (padded[5:] - padded[:-5]) / 5.0
+    return out
 
 
-def collect_events(event_series):
-    events = {}
-    if event_series.sum()>3:
-        start_dates = event_series['time'][1:][event_series.diff(dim='time') == 1]
-        end_dates = event_series['time'][1:][event_series.diff(dim='time') == -1]
-        if end_dates[0] < start_dates[0]:
-            start_dates =  np.append(event_series['time'][0], start_dates)
-        if end_dates[-1] < start_dates[-1]:
-            end_dates = np.append(end_dates, event_series['time'][-1])
-        duration = [int((end_dates[i] - start_dates[i]) / np.timedelta64(1, 'D')) for i in range(len(start_dates))]
-        #for t in hw_masks['time']:
-        events['start_dates'] = start_dates
-        events['end_dates'] = end_dates
-        events['duration'] = duration
-    return events
+def exceedance_bool(tmax, th_tmax, tmin=None, th_tmin=None):
+    """Boolean exceedance array: 1.0 where exceeded, 0.0 where not, NaN where invalid."""
+    valid = ~np.isnan(tmax)
+    exceed = tmax > th_tmax  # broadcasts (time,lat,lon) > (lat,lon)
+
+    if tmin is not None:
+        valid = valid & ~np.isnan(tmin)
+        exceed = exceed & (tmin > th_tmin)
+
+    return np.where(valid, exceed.astype(np.float32), np.nan).astype(np.float32)
+
+
+def detect_heatwave_1d(bool_1d):
+    """Apply >=3-day consecutive duration filter to a boolean time series.
+
+    Parameters
+    ----------
+    bool_1d : ndarray of float
+        1.0 where threshold exceeded, 0.0 where not, NaN where invalid.
+
+    Returns
+    -------
+    mask : ndarray of float32
+        1.0 for heatwave days, 0.0 otherwise, NaN for invalid pixels.
+    """
+    n = len(bool_1d)
+
+    if np.all(np.isnan(bool_1d)):
+        return np.full(n, np.nan, dtype=np.float32)
+
+    valid = (~np.isnan(bool_1d)) & (bool_1d > 0.5)
+    mask = np.zeros(n, dtype=np.float32)
+
+    dur = 0
+    for i in range(n):
+        if valid[i]:
+            dur += 1
+        else:
+            if dur >= 3:
+                mask[i - dur : i] = 1.0
+            dur = 0
+    if dur >= 3:
+        mask[n - dur :] = 1.0
+
+    return mask
+
+
+def collect_events_1d(mask_1d, tmax_1d):
+    """Extract event start/end/peak indices from a binary heatwave mask.
+
+    Returns
+    -------
+    events : dict
+        Keys: start_idxs, end_idxs, peak_idxs (lists of int).
+        Empty dict if no events found.
+    """
+    if np.nansum(mask_1d) == 0:
+        return {}
+
+    diff = np.diff(mask_1d, prepend=0.0, append=0.0)
+    starts = np.where(diff == 1.0)[0]
+    ends = np.where(diff == -1.0)[0] - 1  # last day of event
+
+    peak_idxs = []
+    for s, e in zip(starts, ends):
+        peak_idxs.append(s + int(np.nanargmax(tmax_1d[s : e + 1])))
+
+    return {
+        "start_idxs": starts.tolist(),
+        "end_idxs": ends.tolist(),
+        "peak_idxs": peak_idxs,
+    }
+
+
+def process_pixel(bool_1d, tmax_1d):
+    """Detect heatwaves and collect events for one pixel."""
+    mask = detect_heatwave_1d(bool_1d)
+    events = collect_events_1d(mask, tmax_1d)
+    return mask, events
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
-    parser = argparse.ArgumentParser(description="Detect heatwaves using either 5d running average or none, all months or only warm months.")
-    parser.add_argument('inputs', nargs=1, help='-i prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc')
-    parser.add_argument('outputs', nargs=4, help="-o threshold.nc -o mask.nc -o events_dataframe.pkl -o alternative-thresholds/")
+    parser = argparse.ArgumentParser(
+        description="Detect heatwaves using 90th-percentile thresholds."
+    )
+    parser.add_argument(
+        "inputs", nargs=1,
+        help="-i prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc",
+    )
+    parser.add_argument(
+        "outputs", nargs=4,
+        help="-o threshold.nc -o mask.nc -o events_dataframe.pkl "
+             "-o alternative-thresholds/",
+    )
+    parser.add_argument(
+        "--tmax-only", action="store_true",
+        help="Use only Tmax (WMO criterion) instead of joint Tmax+Tmin.",
+    )
     args = parser.parse_args()
 
-    # inputs
-    path_data = args.inputs[0] #"../derivatives/prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc"
+    path_data = args.inputs[0]
+    path_heatwave_threshold = args.outputs[0]
+    path_heatwave_mask = args.outputs[1]
+    path_events_dataframe = args.outputs[2]
+    threshold_dir = args.outputs[3]
+    tmax_only = args.tmax_only
 
-    # outputs
-    path_heatwave_threshold = args.outputs[0] # '../derivatives/heatwaves/heatwave_threshold.nc'
-    path_heatwave_mask = args.outputs[1] # "../derivatives/heatwaves/heatwave_mask.nc"
-    path_events_dataframe = args.outputs[2] # "../derivatives/heatwaves/events_dataframe.pkl"
-    threshold_dir = args.outputs[3] # "../derivatives/heatwaves/alternative-thresholds"
+    os.makedirs(threshold_dir, exist_ok=True)
 
-    # 1. LOAD DATA and mask for Peru
-    temp = xr.open_dataset(path_data)
-    temp = temp[["tmax","tmin"]]
+    # ------------------------------------------------------------------
+    # 1. Load data into numpy (float32 to save memory)
+    # ------------------------------------------------------------------
+    print("Loading data ...")
+    ds = xr.open_dataset(path_data)
+    tmax = ds["tmax"].values.astype(np.float32)  # (time, lat, lon)
+    tmin = None if tmax_only else ds["tmin"].values.astype(np.float32)
+    time_vals = ds.time.values
+    lats = ds.lat.values
+    lons = ds.lon.values
+    n_time, n_lat, n_lon = tmax.shape
 
+    criterion = "tmax-only" if tmax_only else "joint tmax+tmin"
+    print(f"  Criterion: {criterion}")
+    print(f"  Shape: {n_time} days x {n_lat} lat x {n_lon} lon")
 
-    # select reference period
-    ref = temp.sel(time=slice(ref_begin, ref_end))
-    # select warm months inside reference period
-    ref_warm = ref.where(ref['time.month'].isin(warm_months), drop=True)
+    # Time masks
+    ref_mask = (time_vals >= np.datetime64(ref_begin)) & (
+        time_vals <= np.datetime64(ref_end)
+    )
+    months = pd.DatetimeIndex(time_vals).month
+    warm_mask = np.isin(months, warm_months)
+    ref_warm_mask = ref_mask & warm_mask
 
-    # 2.a COMPUTE 5-DAY MOVING AVERAGE for reference period
-    print("Computing 5-day moving average for the reference period ...")
-    ref_chunked = ref.chunk({"time": 1000})  # Process ~1000 time steps at once
-    ref_5d_chunked = ref_chunked.rolling(time=5, center=True).mean()
-    ref_5d = ref_5d_chunked.compute()
+    # ------------------------------------------------------------------
+    # 2. Rolling 5-day means (vectorised cumsum, not dask)
+    # ------------------------------------------------------------------
+    print("Computing 5-day rolling means ...")
+    tmax_5d = rolling_mean_5d(tmax)
+    tmin_5d = None if tmax_only else rolling_mean_5d(tmin)
 
-    # 2.b COMPUTE 5-DAY MOVING AVERAGE for total period
-    temp_chunked = temp.chunk({"time": 1000})  # Process ~1000 time steps at once
-    temp_5d_chunked = temp_chunked.rolling(time=5, center=True).mean()
-    temp_5d = temp_5d_chunked.compute()
+    # ------------------------------------------------------------------
+    # 3. 90th-percentile thresholds (4 variants)
+    # ------------------------------------------------------------------
+    print("Computing thresholds ...")
+    th_tmax = {
+        "1d_all":  np.nanquantile(tmax[ref_mask], 0.9, axis=0),
+        "5d_all":  np.nanquantile(tmax_5d[ref_mask], 0.9, axis=0),
+        "1d_warm": np.nanquantile(tmax[ref_warm_mask], 0.9, axis=0),
+        "5d_warm": np.nanquantile(tmax_5d[ref_warm_mask], 0.9, axis=0),
+    }
+    if not tmax_only:
+        th_tmin = {
+            "1d_all":  np.nanquantile(tmin[ref_mask], 0.9, axis=0),
+            "5d_all":  np.nanquantile(tmin_5d[ref_mask], 0.9, axis=0),
+            "1d_warm": np.nanquantile(tmin[ref_warm_mask], 0.9, axis=0),
+            "5d_warm": np.nanquantile(tmin_5d[ref_warm_mask], 0.9, axis=0),
+        }
+    else:
+        th_tmin = {}
 
-    #2.c. Select warm months of smoothed temp in ref period
-    ref_5d_warm = ref_5d.where(ref_5d['time.month'].isin(warm_months), drop=True)
+    # Map variant → full-period temperature array
+    tmax_for = {"1d_all": tmax, "1d_warm": tmax, "5d_all": tmax_5d, "5d_warm": tmax_5d}
+    tmin_for = {"1d_all": tmin, "1d_warm": tmin, "5d_all": tmin_5d, "5d_warm": tmin_5d}
 
-    # 3. COMPUTE 90th PERCENTILE THRESHOLD (CLIMATOLOGY)
-    print("Calculating the thresholds ...")
-    # Option A: based on the entire period, daily values
-    threshold_1d_all = ref.quantile(0.90, dim="time")
+    # ------------------------------------------------------------------
+    # 4. Per-variant detection (sequential to limit memory)
+    # ------------------------------------------------------------------
+    variants = ["1d_all", "1d_warm", "5d_all", "5d_warm"]
+    mask_filenames = {
+        "1d_all":  "hw_mask_th_1d_all.nc",
+        "1d_warm": "hw_mask_th_1d_warm.nc",
+        "5d_all":  "hw_mask_th_5d_all.nc",
+        "5d_warm": "hw_mask_th_5d_warm.nc",
+    }
+    threshold_labels = {
+        "1d_all":  "threshold_1d_all",
+        "1d_warm": "threshold_1d_warm",
+        "5d_all":  "threshold_5d_all",
+        "5d_warm": "threshold_5d_warm",
+    }
 
-    # Option B: based on the entire period, pentad values
-    threshold_5d_all = ref_5d.quantile(0.90, dim="time")
+    primary_mask_3d = None
+    primary_events = None
 
-    # Option C: based on warm months only, daily values
-    threshold_1d_warm = ref_warm.quantile(0.90, dim="time")
+    for v in variants:
+        is_primary = v == "5d_all"
 
-    # Option D: based on warm months only, pentad values
-    threshold_5d_warm = ref_5d_warm.quantile(0.90, dim="time")
-
-    # 4. IDENTIFY HEATWAVE DAYS
-    print("Computing the boolean masks for each threshold ...")
-    thresholds = [threshold_1d_all, threshold_1d_warm, threshold_5d_all, threshold_5d_warm]
-    temp_list = [temp, temp, temp_5d, temp_5d]
-    labels = ['threshold_1d_all', 'threshold_1d_warm', 'threshold_5d_all', 'threshold_5d_warm']
-
-    hw_masks = []
-
-    for i in range(len(thresholds)):
-        print(f"Detecting heatwaves for {labels[i]} ...")
-        hw_masks.append(
-            detect_heatwave(temp_list[i], thresholds[i])
+        # Compute boolean exceedance for this variant
+        print(f"Detecting heatwaves for {v} ...")
+        exc = exceedance_bool(
+            tmax_for[v], th_tmax[v],
+            tmin_for[v] if not tmax_only else None,
+            th_tmin.get(v),
         )
 
-    # save if needed
-    print("Saving the boolean masks to disk ...")
-    filenames = ['hw_mask_th_1d_all.nc', 'hw_mask_th_1d_warm.nc', 'hw_mask_th_5d_all.nc', 'hw_mask_th_5d_warm.nc']
-    for hw_mask, name in zip(hw_masks, filenames):
-        hw_mask.transpose('time', 'lat', 'lon').to_netcdf(f"{threshold_dir}/{name}")
+        # Per-pixel detection with joblib (like detect_flash_drought.py)
+        n_pixels = n_lat * n_lon
+        if is_primary:
+            with joblib_progress(f"  {v} (primary)", total=n_pixels):
+                results = Parallel(n_jobs=-1)(
+                    delayed(process_pixel)(
+                        exc[:, ilat, ilon], tmax[:, ilat, ilon]
+                    )
+                    for ilat in range(n_lat)
+                    for ilon in range(n_lon)
+                )
+            masks = [r[0] for r in results]
+            primary_events = [r[1] for r in results]
+        else:
+            with joblib_progress(f"  {v}", total=n_pixels):
+                masks = Parallel(n_jobs=-1)(
+                    delayed(detect_heatwave_1d)(exc[:, ilat, ilon])
+                    for ilat in range(n_lat)
+                    for ilon in range(n_lon)
+                )
 
-    for th, name in zip(thresholds, labels):
-        th.to_netcdf(f"{threshold_dir}/{name}")
+        # Free exceedance array
+        del exc
 
-    # save the hw_mask_th_5d_all.nc as heatwave_mask.nc as well (that's the winner!)
-    print("Saving the boolean mask calculated using 5-day moving average and all months as THE mask ...")
-    hw_mask = hw_masks[2].transpose('time', 'lat', 'lon')
-    hw_mask.to_netcdf(path_heatwave_mask)
-    threshold_5d_all.to_netcdf(path_heatwave_threshold)
+        # Reshape to 3D and save
+        mask_3d = np.array(masks, dtype=np.float32).reshape(n_lat, n_lon, n_time)
+        del masks
 
-    # collecting metadata of heatwaves in a parallelized fashion
-    with joblib_progress("Collecting events...", total=len(hw_mask.lat) * len(hw_mask.lon)):
-        results = Parallel(n_jobs=-1)(delayed(collect_events)(hw_mask.sel(lat = lat, lon = lon))
-                                      for lat in hw_mask['lat'] for lon in hw_mask['lon'])
-    coordinates = [(lat, lon) for lat in hw_mask['lat'].values for lon in hw_mask['lon'].values]
-    # store only coordinates having values and ignore if there are no values
-    hw_events = {coordinates[i]: results[i] for i in range (len(coordinates)) if results[i]!= {}}
+        hw_da = xr.DataArray(
+            mask_3d,
+            coords=[lats, lons, time_vals],
+            dims=["lat", "lon", "time"],
+            name="heatwave",
+        ).transpose("time", "lat", "lon")
+        hw_da.to_netcdf(f"{threshold_dir}/{mask_filenames[v]}")
 
-    # build events dataframe with peak_date (time of max tmax during each event)
+        if is_primary:
+            primary_mask_3d = mask_3d  # keep for main output
+        else:
+            del mask_3d
+
+        # Save threshold map
+        th_ds = xr.Dataset(
+            {"tmax": (["lat", "lon"], th_tmax[v].astype(np.float32))},
+            coords={"lat": lats, "lon": lons},
+        )
+        if not tmax_only:
+            th_ds["tmin"] = (["lat", "lon"], th_tmin[v].astype(np.float32))
+        th_ds.to_netcdf(f"{threshold_dir}/{threshold_labels[v]}")
+
+    # ------------------------------------------------------------------
+    # 5. Save primary mask and threshold (5d_all)
+    # ------------------------------------------------------------------
+    print("Saving primary mask (5d_all) ...")
+    primary_da = xr.DataArray(
+        primary_mask_3d,
+        coords=[lats, lons, time_vals],
+        dims=["lat", "lon", "time"],
+        name="heatwave",
+    ).transpose("time", "lat", "lon")
+    primary_da.to_netcdf(path_heatwave_mask)
+
+    th_primary = xr.Dataset(
+        {"tmax": (["lat", "lon"], th_tmax["5d_all"].astype(np.float32))},
+        coords={"lat": lats, "lon": lons},
+    )
+    if not tmax_only:
+        th_primary["tmin"] = (["lat", "lon"], th_tmin["5d_all"].astype(np.float32))
+    th_primary.to_netcdf(path_heatwave_threshold)
+
+    # ------------------------------------------------------------------
+    # 6. Build events dataframe from primary mask
+    # ------------------------------------------------------------------
     print("Building events dataframe ...")
     records = []
-    for (lat, lon), events in hw_events.items():
-        tmax_pixel = temp.tmax.sel(lat=lat, lon=lon, method='nearest')
-        for j in range(len(events['start_dates'])):
-            sd = events['start_dates'][j]
-            ed = events['end_dates'][j]
-            tmax_event = tmax_pixel.sel(time=slice(sd, ed))
-            peak_date = tmax_event.time[tmax_event.argmax()].values
+    for idx in range(n_lat * n_lon):
+        events = primary_events[idx]
+        if not events:
+            continue
+        ilat, ilon = divmod(idx, n_lon)
+        lat, lon = float(lats[ilat]), float(lons[ilon])
+        for j in range(len(events["start_idxs"])):
             records.append({
-                'lat': float(lat),
-                'lon': float(lon),
-                'start_date': pd.Timestamp(sd),
-                'peak_date': pd.Timestamp(peak_date),
-                'end_date': pd.Timestamp(ed),
+                "lat": lat,
+                "lon": lon,
+                "start_date": pd.Timestamp(time_vals[events["start_idxs"][j]]),
+                "peak_date": pd.Timestamp(time_vals[events["peak_idxs"][j]]),
+                "end_date": pd.Timestamp(time_vals[events["end_idxs"][j]]),
             })
-    df_events = pd.DataFrame(records)
 
-    # save as pickle
-    print("Saving events dataframe ...")
+    df_events = pd.DataFrame(records)
+    print(f"Saving events dataframe ({len(df_events)} events) ...")
     df_events.to_pickle(path_events_dataframe)
+    print("Done.")
+
 
 if __name__ == "__main__":
     main()
