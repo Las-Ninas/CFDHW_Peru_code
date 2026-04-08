@@ -1,15 +1,36 @@
+"""
+Compute SPEI-5 from precipitation and evapotranspiration.
+
+Selects the best-fitting distribution per pixel from 5 candidates
+(fisk, gamma, lognorm, pearson3, norm) via KS test, then computes
+SPEI using the spei library with daily fitting and a 31-day window.
+
+Usage:
+
+datalad run \
+    -m "compute SPEI-5" \
+    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/flash_droughts/spei5.nc \
+    "python code/compute_spei.py {inputs} {outputs}"
+"""
+
 import argparse
 import warnings
+
 import numpy as np
 import pandas as pd
 import scipy.stats as sps
 from scipy.stats import kstest
 
-warnings.filterwarnings("ignore", message="invalid value encountered in log",
-                        category=RuntimeWarning, module=r"scipy\.stats")
+def _suppress_scipy_log_warnings():
+    warnings.filterwarnings("ignore", message="invalid value encountered in log",
+                            category=RuntimeWarning, module=r"scipy\.stats")
+
+_suppress_scipy_log_warnings()  # main process
 import xarray as xr
 import spei as si
-from dask.distributed import Client, progress
+from joblib import Parallel, delayed
+from joblib_progress import joblib_progress
 
 CANDIDATE_DISTS = [
     sps.fisk,
@@ -54,23 +75,15 @@ def best_dist_for_pixel(
     return best_dist
 
 
-_TIME_INDEX_CACHE = {}
-
 def compute_spei_pixel(
     data: np.ndarray,
-    time_start: str,        # e.g. "1981-01-01"
-    n_periods: int,         # e.g. 12783
+    time_index: pd.DatetimeIndex,
     timescale: int = 5,
     fit_window: int = 31,
 ) -> np.ndarray:
-    """Reconstruct time index inside the worker — avoids serializing it."""
+    """Compute SPEI for a single pixel."""
+    _suppress_scipy_log_warnings()  # in worker process
     n = len(data)
-
-    # Build once per worker, reuse for all pixels in the chunk
-    cache_key = (time_start, n_periods)
-    if cache_key not in _TIME_INDEX_CACHE:
-        _TIME_INDEX_CACHE[cache_key] = pd.date_range(start=time_start, periods=n_periods, freq="D")
-    time_index = _TIME_INDEX_CACHE[cache_key]
 
     series = pd.Series(data.astype(float), index=time_index)
 
@@ -105,79 +118,50 @@ def compute_spei_pixel(
         return np.full(n, np.nan, dtype=np.float32)
 
 
-def create_local_client() -> Client:
-    """
-    Local Dask client tuned for a 16 GB / 6-8 core laptop.
-    - 4 workers × 2 threads = 8 parallel tasks
-    - memory_limit per worker = 3 GB (total ~12 GB used)
-    """
-    client = Client(
-        n_workers=4,
-        threads_per_worker=2,
-        memory_limit="3GB",
-        local_directory="/tmp/dask-spei",  # faster than ~/tmp on most systems
-    )
-    print(client)
-    print(f"Dask Dashboard: {client.dashboard_link}\n")
-    return client
-
-
-def compute_spei_dask_local(
-    pe: xr.DataArray,
-    timescale: int = 5,
-    fit_window: int = 31,
-) -> xr.DataArray:
-    n_time = pe.sizes["time"]
-    time_start = str(pe.time.values[0])[:10]  # "YYYY-MM-DD" string — tiny!
-
-    # Larger chunks = fewer tasks = less scheduler overhead
-    # 20×20 spatial chunks at full time depth
-    pe_rechunked = pe.chunk({"time": -1, "lat": 20, "lon": 20})
-
-    result = xr.apply_ufunc(
-        compute_spei_pixel,
-        pe_rechunked,
-        input_core_dims=[["time"]],
-        output_core_dims=[["time"]],
-        vectorize=True,
-        dask="parallelized",
-        output_dtypes=[np.float32],
-        dask_gufunc_kwargs={"output_sizes": {"time": n_time}},
-        kwargs={
-            "time_start": time_start,   # ← tiny string, not full DatetimeIndex
-            "n_periods": n_time,        # ← single int
-            "timescale": timescale,
-            "fit_window": fit_window,
-        },
-    )
-    return result
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Compute SPEI using pentad.")
     parser.add_argument('inputs', nargs=1)
     parser.add_argument('outputs', nargs=1)
     args = parser.parse_args()
 
-    ds = xr.open_dataset(args.inputs[0], chunks={"time": -1, "lat": 20, "lon": 20})
-    try:
-        pe = ds.precip - ds.evapo
-    except AttributeError:
-        pe = ds.pcp -ds.eo
-    pe = pe.where(pe.notnull())
+    ds = xr.open_dataset(args.inputs[0])
+    pe = ds.precip - ds.evapo
 
-    client = create_local_client()
+    # Load into memory as numpy — no dask needed
+    pe_np = pe.values  # (time, lat, lon)
+    time_index = pd.DatetimeIndex(ds.time.values)
+    lats = ds.lat.values
+    lons = ds.lon.values
+    n_time, n_lat, n_lon = pe_np.shape
+    n_pixels = n_lat * n_lon
 
-    spei5 = compute_spei_dask_local(pe=pe, timescale=5, fit_window=31)
+    print(f"Shape: {n_time} days x {n_lat} lat x {n_lon} lon ({n_pixels} pixels)")
+    print("Computing SPEI-5 per pixel ...")
 
-    print("Computing SPEI-5, this may take 30min–2hrs on a local laptop...")
-    future = client.compute(spei5)
-    progress(future)
-    spei5_computed = future.result()
+    with joblib_progress("SPEI-5", total=n_pixels):
+        results = Parallel(n_jobs=-1)(
+            delayed(compute_spei_pixel)(
+                pe_np[:, ilat, ilon], time_index,
+                timescale=5, fit_window=31,
+            )
+            for ilat in range(n_lat)
+            for ilon in range(n_lon)
+        )
 
-    client.close()
+    # Reshape to 3D and build DataArray
+    spei_3d = np.array(results, dtype=np.float32).reshape(n_lat, n_lon, n_time)
 
-    print("\nDone!")
-    print(spei5_computed)
-    spei5_computed.name = "spei5"
-    spei5_computed.transpose('time', 'lat', 'lon').to_netcdf(args.outputs[0])
+    n_failed = np.sum(np.all(np.isnan(spei_3d), axis=2) & ~np.all(np.isnan(pe_np.transpose(1, 2, 0)), axis=2))
+    if n_failed > 0:
+        print(f"Warning: {n_failed} non-empty pixels returned all-NaN (fitting failed)")
+
+    spei_da = xr.DataArray(
+        spei_3d,
+        coords=[lats, lons, ds.time.values],
+        dims=["lat", "lon", "time"],
+        name="spei5",
+    ).transpose("time", "lat", "lon")
+
+    print(f"Saving to {args.outputs[0]} ...")
+    spei_da.to_netcdf(args.outputs[0])
+    print("Done!")
