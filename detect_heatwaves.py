@@ -15,6 +15,16 @@ datalad run \
     -o derivatives/heatwaves/events_metrics.pkl \
     -o derivatives/heatwaves/alternative-thresholds \
     "python code/detect_heatwaves.py {inputs} {outputs}"
+
+With --skip-alternative-thresholds, only 3 outputs are needed:
+
+datalad run \
+    -m "detect heatwaves (primary only)" \
+    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/heatwaves/heatwave_threshold.nc \
+    -o derivatives/heatwaves/heatwave_mask.nc \
+    -o derivatives/heatwaves/events_metrics.pkl \
+    "python code/detect_heatwaves.py --skip-alternative-thresholds {inputs} {outputs}"
 """
 
 import argparse
@@ -139,9 +149,13 @@ def main():
         help="-i prec-tmax-tmin-evapo_Peru-masked_1981-2015.nc",
     )
     parser.add_argument(
-        "outputs", nargs=4,
+        "outputs", nargs="+",
         help="-o threshold.nc -o mask.nc -o events_metrics.pkl "
-             "-o alternative-thresholds/",
+             "[-o alternative-thresholds/]",
+    )
+    parser.add_argument(
+        "--skip-alternative-thresholds", action="store_true",
+        help="Only compute the primary (5d_all) variant, skip the 3 alternatives.",
     )
     args = parser.parse_args()
 
@@ -149,9 +163,11 @@ def main():
     path_heatwave_threshold = args.outputs[0]
     path_heatwave_mask = args.outputs[1]
     path_events_metrics = args.outputs[2]
-    threshold_dir = args.outputs[3]
+    skip_alt = args.skip_alternative_thresholds
+    threshold_dir = None if skip_alt else args.outputs[3]
 
-    os.makedirs(threshold_dir, exist_ok=True)
+    if threshold_dir is not None:
+        os.makedirs(threshold_dir, exist_ok=True)
 
     # ------------------------------------------------------------------
     # 1. Load data into numpy (float32 to save memory)
@@ -186,27 +202,29 @@ def main():
     # 3. 90th-percentile thresholds (4 variants)
     # ------------------------------------------------------------------
     print("Computing thresholds ...")
-    th_tmax = {
-        "1d_all":  np.nanquantile(tmax[ref_mask], 0.9, axis=0),
-        "5d_all":  np.nanquantile(tmax_5d[ref_mask], 0.9, axis=0),
-        "1d_warm": np.nanquantile(tmax[ref_warm_mask], 0.9, axis=0),
-        "5d_warm": np.nanquantile(tmax_5d[ref_warm_mask], 0.9, axis=0),
-    }
-    th_tmin = {
-        "1d_all":  np.nanquantile(tmin[ref_mask], 0.9, axis=0),
-        "5d_all":  np.nanquantile(tmin_5d[ref_mask], 0.9, axis=0),
-        "1d_warm": np.nanquantile(tmin[ref_warm_mask], 0.9, axis=0),
-        "5d_warm": np.nanquantile(tmin_5d[ref_warm_mask], 0.9, axis=0),
-    }
+    if skip_alt:
+        th_tmax = {"5d_all": np.nanquantile(tmax_5d[ref_mask], 0.9, axis=0)}
+        th_tmin = {"5d_all": np.nanquantile(tmin_5d[ref_mask], 0.9, axis=0)}
+        variants = ["5d_all"]
+    else:
+        th_tmax = {
+            "1d_all":  np.nanquantile(tmax[ref_mask], 0.9, axis=0),
+            "5d_all":  np.nanquantile(tmax_5d[ref_mask], 0.9, axis=0),
+            "1d_warm": np.nanquantile(tmax[ref_warm_mask], 0.9, axis=0),
+            "5d_warm": np.nanquantile(tmax_5d[ref_warm_mask], 0.9, axis=0),
+        }
+        th_tmin = {
+            "1d_all":  np.nanquantile(tmin[ref_mask], 0.9, axis=0),
+            "5d_all":  np.nanquantile(tmin_5d[ref_mask], 0.9, axis=0),
+            "1d_warm": np.nanquantile(tmin[ref_warm_mask], 0.9, axis=0),
+            "5d_warm": np.nanquantile(tmin_5d[ref_warm_mask], 0.9, axis=0),
+        }
+        variants = ["1d_all", "1d_warm", "5d_all", "5d_warm"]
 
     # Map variant -> full-period temperature array
     tmax_for = {"1d_all": tmax, "1d_warm": tmax, "5d_all": tmax_5d, "5d_warm": tmax_5d}
     tmin_for = {"1d_all": tmin, "1d_warm": tmin, "5d_all": tmin_5d, "5d_warm": tmin_5d}
 
-    # ------------------------------------------------------------------
-    # 4. Per-variant detection (sequential to limit memory)
-    # ------------------------------------------------------------------
-    variants = ["1d_all", "1d_warm", "5d_all", "5d_warm"]
     mask_filenames = {
         "1d_all":  "hw_mask_th_1d_all.nc",
         "1d_warm": "hw_mask_th_1d_warm.nc",
@@ -220,6 +238,9 @@ def main():
         "5d_warm": "threshold_5d_warm",
     }
 
+    # ------------------------------------------------------------------
+    # 4. Per-variant detection (sequential to limit memory)
+    # ------------------------------------------------------------------
     primary_mask_3d = None
     primary_events = None
 
@@ -259,26 +280,27 @@ def main():
         mask_3d = np.array(masks, dtype=np.float32).reshape(n_lat, n_lon, n_time)
         del masks
 
-        hw_da = xr.DataArray(
-            mask_3d,
-            coords=[lats, lons, time_vals],
-            dims=["lat", "lon", "time"],
-            name="heatwave",
-        ).transpose("time", "lat", "lon")
-        hw_da.to_netcdf(f"{threshold_dir}/{mask_filenames[v]}")
+        if not skip_alt:
+            hw_da = xr.DataArray(
+                mask_3d,
+                coords=[lats, lons, time_vals],
+                dims=["lat", "lon", "time"],
+                name="heatwave",
+            ).transpose("time", "lat", "lon")
+            hw_da.to_netcdf(f"{threshold_dir}/{mask_filenames[v]}")
+
+            # Save threshold map
+            th_ds = xr.Dataset(
+                {"tmax": (["lat", "lon"], th_tmax[v].astype(np.float32)),
+                 "tmin": (["lat", "lon"], th_tmin[v].astype(np.float32))},
+                coords={"lat": lats, "lon": lons},
+            )
+            th_ds.to_netcdf(f"{threshold_dir}/{threshold_labels[v]}")
 
         if is_primary:
             primary_mask_3d = mask_3d
         else:
             del mask_3d
-
-        # Save threshold map
-        th_ds = xr.Dataset(
-            {"tmax": (["lat", "lon"], th_tmax[v].astype(np.float32)),
-             "tmin": (["lat", "lon"], th_tmin[v].astype(np.float32))},
-            coords={"lat": lats, "lon": lons},
-        )
-        th_ds.to_netcdf(f"{threshold_dir}/{threshold_labels[v]}")
 
     # ------------------------------------------------------------------
     # 5. Save primary mask and threshold (5d_all)
