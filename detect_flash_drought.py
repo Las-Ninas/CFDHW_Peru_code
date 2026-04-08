@@ -2,13 +2,16 @@
 Detect flash droughts from pentad-SPEI percentile-based criteria
 (Fu & Wang, 2022; doi:10.1029/2022JD037152).
 
+Outputs per-event metrics: duration, intensity, amplitude, severity.
+
 Usage:
 
 datalad run \
           -m "detect flash droughts" \
           -i derivatives/flash_droughts/spei5.nc \
+          -o derivatives/flash_droughts/flash_drought_threshold.nc \
           -o derivatives/flash_droughts/flash_drought_mask.nc \
-          -o derivatives/flash_droughts/events_dataframe.pkl \
+          -o derivatives/flash_droughts/events_metrics.pkl \
           "python code/detect_flash_drought.py {inputs} {outputs}"
 
 """
@@ -19,10 +22,11 @@ import os
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
-import spei as si
 import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
+
+INDEX_COLS = ["lat", "lon", "start_date", "peak_date", "end_date"]
 
 
 def flash_droughts_1d(pctl):
@@ -47,8 +51,8 @@ def flash_droughts_1d(pctl):
     Returns
     -------
     events : dict
-        Keys: start_dates, end_dates, duration, min_percentile,
-        peak_dates. Empty dict if no events found.
+        Keys: start_idxs, end_idxs, peak_idxs, duration, min_percentile.
+        Empty dict if no events found.
     mask : numpy.ndarray
         Binary mask (1.0 = flash drought day, 0.0 = not).
     """
@@ -108,7 +112,7 @@ def flash_droughts_1d(pctl):
         # criterion (b): from start to peak, sample every 5 days
         # and check that the decline rate per pentad is >= 5 pctl pts.
         # If the last window is shorter than 5 days, scale the
-        # threshold proportionally (e.g. 3 days → 3 pctl pts).
+        # threshold proportionally (e.g. 3 days -> 3 pctl pts).
         # At most one window is allowed with insufficient decline.
         pentad_points = list(range(start_idx, peak_idx + 1, 5))
         if pentad_points[-1] != peak_idx:
@@ -155,47 +159,54 @@ def main():
         description="Detect flash droughts from SPEI-5."
     )
     parser.add_argument('inputs', nargs=1,
-                        help='-i spei_5_updated.nc')
-    parser.add_argument('outputs', nargs=2,
-                        help=' -o flash_drought_mask.nc -o events_dataframe.pkl')
+                        help='-i spei5.nc')
+    parser.add_argument('outputs', nargs=3,
+                        help='-o threshold.nc -o mask.nc -o events_metrics.pkl')
     args = parser.parse_args()
 
-    # inputs
     path_spei = args.inputs[0]
+    path_fd_threshold = args.outputs[0]
+    path_fd_mask = args.outputs[1]
+    path_events_metrics = args.outputs[2]
 
-    # outputs
-    path_fd_mask = args.outputs[0]
-    path_events_dataframe = args.outputs[1]
-
-    # 1. COMPUTE OR LOAD SPEI-5
-    print(f"Loading existing SPEI from {path_spei} ...")
+    # ------------------------------------------------------------------
+    # 1. Load SPEI
+    # ------------------------------------------------------------------
+    print(f"Loading SPEI from {path_spei} ...")
     spei = xr.open_dataarray(path_spei)
-
-    # 2. DETECT FLASH DROUGHT EVENTS
-    print("Detecting flash drought events per pixel ...")
     lats = spei.lat.values
     lons = spei.lon.values
+    time_vals = spei.time.values
+    n_lat, n_lon = len(lats), len(lons)
 
-    # 3. MAP SPEI-5 VALUES TO PERCENTILE
-    # spei has dims (lat, lon, time)
-    spei_percentiles = norm.cdf(spei.values) * 100
+    # Ensure (lat, lon, time) for percentile computation (matching original)
+    if spei.dims != ("lat", "lon", "time"):
+        spei = spei.transpose("lat", "lon", "time")
+    spei_np = spei.values  # (lat, lon, time)
+
+    # ------------------------------------------------------------------
+    # 2. Map SPEI to percentiles and detect events
+    # ------------------------------------------------------------------
+    print("Converting SPEI to percentiles ...")
+    spei_percentiles = norm.cdf(spei_np) * 100
     n_time = spei_percentiles.shape[2]
 
+    print("Detecting flash drought events per pixel ...")
     with joblib_progress("Detecting flash droughts...",
-                         total=len(lats) * len(lons)):
+                         total=n_lat * n_lon):
         results = Parallel(n_jobs=-1)(
             delayed(flash_droughts_1d)(spei_percentiles[ilat, ilon, :])
-            for ilat in range(len(lats)) for ilon in range(len(lons))
+            for ilat in range(n_lat) for ilon in range(n_lon)
         )
 
-    # 4. BUILD BOOLEAN MASK
+    # ------------------------------------------------------------------
+    # 3. Build and save boolean mask
+    # ------------------------------------------------------------------
     print("Building flash drought mask ...")
     events_list = [r[0] for r in results]
     mask_list = [r[1] for r in results]
 
-    time_vals = spei.time.values
-    mask_3d = np.array(mask_list).reshape(len(lats), len(lons), n_time)
-    # Set invalid (all-NaN SPEI) pixels to NaN instead of 0
+    mask_3d = np.array(mask_list).reshape(n_lat, n_lon, n_time)
     invalid = np.all(np.isnan(spei_percentiles), axis=2)
     mask_3d[invalid] = np.nan
     fd_mask = xr.DataArray(
@@ -209,33 +220,56 @@ def main():
     os.makedirs(os.path.dirname(path_fd_mask), exist_ok=True)
     fd_mask.to_netcdf(path_fd_mask)
 
-    # 5. BUILD EVENTS DATAFRAME
-    print("Building events dataframe ...")
-    coordinates = [(lat, lon) for lat in lats for lon in lons]
-    fd_events = {
-        coordinates[i]: events_list[i]
-        for i in range(len(coordinates))
-        if events_list[i]
-    }
+    # ------------------------------------------------------------------
+    # 4. Build events DataFrame with metrics
+    # ------------------------------------------------------------------
+    print("Building events with metrics ...")
+
+    # Threshold: 20th percentile of SPEI per pixel
+    th = np.nanquantile(spei_np, 0.20, axis=2)  # (lat, lon)
+
+    print(f"Saving threshold to {path_fd_threshold} ...")
+    th_ds = xr.Dataset(
+        {"spei5": (["lat", "lon"], th.astype(np.float32))},
+        coords={"lat": lats, "lon": lons},
+    )
+    th_ds.to_netcdf(path_fd_threshold)
+
+    coordinates = [(ilat, ilon) for ilat in range(n_lat) for ilon in range(n_lon)]
 
     records = []
-    for (lat, lon), events in fd_events.items():
+    for (ilat, ilon), events in zip(coordinates, events_list):
+        if not events:
+            continue
+        lat, lon = float(lats[ilat]), float(lons[ilon])
+        th_px = float(th[ilat, ilon])
+
         for j in range(len(events['start_idxs'])):
+            si = events['start_idxs'][j]
+            ei = events['end_idxs'][j]
+            pi = events['peak_idxs'][j]
+
+            spei_ev = spei_np[ilat, ilon, si : ei + 1]
+
             records.append({
-                'lat': float(lat),
-                'lon': float(lon),
-                'start_date': pd.Timestamp(time_vals[events['start_idxs'][j]]),
-                'peak_date': pd.Timestamp(time_vals[events['peak_idxs'][j]]),
-                'end_date': pd.Timestamp(time_vals[events['end_idxs'][j]]),
+                'lat': lat,
+                'lon': lon,
+                'start_date': pd.Timestamp(time_vals[si]),
+                'peak_date': pd.Timestamp(time_vals[pi]),
+                'end_date': pd.Timestamp(time_vals[ei]),
+                'duration': ei - si + 1,
+                'intensity': float(np.nanmean(spei_ev)),
+                'amplitude': float(abs(np.nanmin(spei_ev) - th_px)),
+                'severity': float(np.nansum(spei_ev - th_px)),
             })
 
-    df_events = pd.DataFrame(records)
+    df = pd.DataFrame(records)
+    df = df.set_index(INDEX_COLS).sort_index()
 
-    print(f"Saving events dataframe to {path_events_dataframe} ...")
-    df_events.to_pickle(path_events_dataframe)
+    print(f"Saving events_metrics.pkl ({len(df)} events) ...")
+    df.to_pickle(path_events_metrics)
 
-    print(f"Done. Found {len(df_events)} flash drought events "
-          f"across {len(fd_events)} pixels.")
+    print(f"Done. Found {len(df)} flash drought events.")
 
 
 if __name__ == "__main__":
