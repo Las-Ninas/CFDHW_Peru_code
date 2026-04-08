@@ -9,8 +9,7 @@ warnings.filterwarnings("ignore", message="invalid value encountered in log",
                         category=RuntimeWarning, module=r"scipy\.stats")
 import xarray as xr
 import spei as si
-from dask.distributed import Client, get_worker
-from dask.diagnostics import ProgressBar
+from dask.distributed import Client, progress
 
 CANDIDATE_DISTS = [
     sps.fisk,
@@ -55,9 +54,10 @@ def best_dist_for_pixel(
     return best_dist
 
 
+_TIME_INDEX_CACHE = {}
+
 def compute_spei_pixel(
     data: np.ndarray,
-    # ← No time_index here anymore
     time_start: str,        # e.g. "1981-01-01"
     n_periods: int,         # e.g. 12783
     timescale: int = 5,
@@ -66,8 +66,11 @@ def compute_spei_pixel(
     """Reconstruct time index inside the worker — avoids serializing it."""
     n = len(data)
 
-    # Reconstruct cheaply inside the worker
-    time_index = pd.date_range(start=time_start, periods=n_periods, freq="D")
+    # Build once per worker, reuse for all pixels in the chunk
+    cache_key = (time_start, n_periods)
+    if cache_key not in _TIME_INDEX_CACHE:
+        _TIME_INDEX_CACHE[cache_key] = pd.date_range(start=time_start, periods=n_periods, freq="D")
+    time_index = _TIME_INDEX_CACHE[cache_key]
 
     series = pd.Series(data.astype(float), index=time_index)
 
@@ -168,8 +171,9 @@ if __name__ == "__main__":
     spei5 = compute_spei_dask_local(pe=pe, timescale=5, fit_window=31)
 
     print("Computing SPEI-5, this may take 30min–2hrs on a local laptop...")
-    with ProgressBar():
-        spei5_computed = spei5.compute()
+    future = client.compute(spei5)
+    progress(future)
+    spei5_computed = future.result()
 
     client.close()
 
