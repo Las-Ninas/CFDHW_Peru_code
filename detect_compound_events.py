@@ -168,8 +168,8 @@ def main():
     lons = common_pixels["lon"].values
 
     tmax_np = tmax.values                    # (time, lat, lon)
-    spei5_np = spei5.values                  # (lat, lon, time)
-    fdmask_np = fd_mask.values               # (lat, lon, time)
+    spei5_np = spei5.values                  # (time, lat, lon)
+    fdmask_np = fd_mask.values               # (time, lat, lon)
     hwthresh_np = hw_threshold.values        # (lat, lon)
     fdthresh_np = fd_threshold.values        # (lat, lon)
 
@@ -184,8 +184,8 @@ def main():
             delayed(find_compound_events_pixel)(
                 lats[i], lons[i],
                 tmax_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
-                spei5_np[lat_idx[lats[i]], lon_idx[lons[i]], :],
-                fdmask_np[lat_idx[lats[i]], lon_idx[lons[i]], :],
+                spei5_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
+                fdmask_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
                 float(hwthresh_np[lat_idx[lats[i]], lon_idx[lons[i]]]),
                 float(fdthresh_np[lat_idx[lats[i]], lon_idx[lons[i]]]),
                 fd_by_pixel[(lats[i], lons[i])],
@@ -196,7 +196,9 @@ def main():
         )
 
     records = [r for pixel_records in results for r in pixel_records]
-    df = pd.DataFrame(records).set_index(["lat", "lon"])
+    df = pd.DataFrame(records)
+    if not df.empty:
+        df = df.set_index(["lat", "lon"])
     df.to_pickle(path_events_metrics)
     print(f"  Saved {len(df):,} compound events to {path_events_metrics}")
 
