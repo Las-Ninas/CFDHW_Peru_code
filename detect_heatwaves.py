@@ -1,12 +1,22 @@
 """
-Detect heatwaves using 90th percentile thresholds on 5-day moving averages
-with minimum 3-day duration.  Uses the joint Tmax+Tmin criterion (both must
-exceed their respective 90th percentile).
+Detect heatwaves using 90th percentile thresholds with minimum 3-day duration.
+Uses the joint Tmax+Tmin criterion (both must exceed their respective 90th percentile).
+
+Two detection modes (controlled by --raw flag):
+
+  Default (smoothed): threshold and detection based on 5-day rolling means of
+  Tmax and Tmin. Metrics (amplitude, severity) also use smoothed values.
+
+  Raw (--raw): threshold and detection based on raw daily Tmax and Tmin.
+  Metrics (amplitude, severity) also use raw values.
+
+  In both modes, intensity is always computed from raw (tmax + tmin) / 2.
 
 Outputs per-event metrics: duration, intensity, amplitude, severity.
 
 Usage:
 
+# Smoothed detection (default)
 datalad run \
     -m "detect heatwaves" \
     -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
@@ -15,6 +25,15 @@ datalad run \
     -o derivatives/heatwaves/events_metrics.pkl \
     -o derivatives/heatwaves/alternative-thresholds \
     "python code/detect_heatwaves.py {inputs} {outputs}"
+
+# Raw detection (for comparison)
+datalad run \
+    -m "detect heatwaves (raw)" \
+    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/heatwaves/raw/heatwave_threshold.nc \
+    -o derivatives/heatwaves/raw/heatwave_mask.nc \
+    -o derivatives/heatwaves/raw/events_metrics.pkl \
+    "python code/detect_heatwaves.py --raw --skip-alternative-thresholds {inputs} {outputs}"
 
 With --skip-alternative-thresholds, only 3 outputs are needed:
 
@@ -157,13 +176,22 @@ def main():
         "--skip-alternative-thresholds", action="store_true",
         help="Only compute the primary (5d_all) variant, skip the 3 alternatives.",
     )
+    parser.add_argument(
+        "--raw", action="store_true",
+        help=(
+            "Use raw daily Tmax/Tmin for threshold, detection, and metrics "
+            "instead of 5-day rolling means. Automatically skips alternative "
+            "thresholds (which are smoothed-only)."
+        ),
+    )
     args = parser.parse_args()
 
     path_data = args.inputs[0]
     path_heatwave_threshold = args.outputs[0]
     path_heatwave_mask = args.outputs[1]
     path_events_metrics = args.outputs[2]
-    skip_alt = args.skip_alternative_thresholds
+    use_raw = args.raw
+    skip_alt = args.skip_alternative_thresholds or use_raw
     threshold_dir = None if skip_alt else args.outputs[3]
 
     if threshold_dir is not None:
@@ -198,13 +226,28 @@ def main():
     tmax_5d = rolling_mean_5d(tmax)
     tmin_5d = rolling_mean_5d(tmin)
 
+    # Select arrays for threshold computation and detection based on --raw flag
+    if use_raw:
+        print("Mode: RAW — using raw daily Tmax/Tmin for threshold and detection.")
+        tmax_det = tmax
+        tmin_det = tmin
+    else:
+        print("Mode: SMOOTHED — using 5-day rolling means for threshold and detection.")
+        tmax_det = tmax_5d
+        tmin_det = tmin_5d
+
     # ------------------------------------------------------------------
     # 3. 90th-percentile thresholds (4 variants)
     # ------------------------------------------------------------------
     print("Computing thresholds ...")
-    if skip_alt:
-        th_tmax = {"5d_all": np.nanquantile(tmax_5d[ref_mask], 0.9, axis=0)}
-        th_tmin = {"5d_all": np.nanquantile(tmin_5d[ref_mask], 0.9, axis=0)}
+    if use_raw:
+        # Raw mode: single primary variant using raw values
+        th_tmax = {"primary": np.nanquantile(tmax_det[ref_mask], 0.9, axis=0)}
+        th_tmin = {"primary": np.nanquantile(tmin_det[ref_mask], 0.9, axis=0)}
+        variants = ["primary"]
+    elif skip_alt:
+        th_tmax = {"5d_all": np.nanquantile(tmax_det[ref_mask], 0.9, axis=0)}
+        th_tmin = {"5d_all": np.nanquantile(tmin_det[ref_mask], 0.9, axis=0)}
         variants = ["5d_all"]
     else:
         th_tmax = {
@@ -221,9 +264,13 @@ def main():
         }
         variants = ["1d_all", "1d_warm", "5d_all", "5d_warm"]
 
-    # Map variant -> full-period temperature array
-    tmax_for = {"1d_all": tmax, "1d_warm": tmax, "5d_all": tmax_5d, "5d_warm": tmax_5d}
-    tmin_for = {"1d_all": tmin, "1d_warm": tmin, "5d_all": tmin_5d, "5d_warm": tmin_5d}
+    # Map variant -> full-period temperature array for detection
+    if use_raw:
+        tmax_for = {"primary": tmax_det}
+        tmin_for = {"primary": tmin_det}
+    else:
+        tmax_for = {"1d_all": tmax, "1d_warm": tmax, "5d_all": tmax_5d, "5d_warm": tmax_5d}
+        tmin_for = {"1d_all": tmin, "1d_warm": tmin, "5d_all": tmin_5d, "5d_warm": tmin_5d}
 
     mask_filenames = {
         "1d_all":  "hw_mask_th_1d_all.nc",
@@ -245,7 +292,7 @@ def main():
     primary_events = None
 
     for v in variants:
-        is_primary = v == "5d_all"
+        is_primary = v in ("5d_all", "primary")
 
         # Compute boolean exceedance for this variant
         print(f"Detecting heatwaves for {v} ...")
@@ -303,9 +350,11 @@ def main():
             del mask_3d
 
     # ------------------------------------------------------------------
-    # 5. Save primary mask and threshold (5d_all)
+    # 5. Save primary mask and threshold
     # ------------------------------------------------------------------
-    print("Saving primary mask (5d_all) ...")
+    primary_key = "primary" if use_raw else "5d_all"
+    mode_label = "raw" if use_raw else "5d_all"
+    print(f"Saving primary mask ({mode_label}) ...")
     primary_da = xr.DataArray(
         primary_mask_3d,
         coords=[lats, lons, time_vals],
@@ -315,8 +364,8 @@ def main():
     primary_da.to_netcdf(path_heatwave_mask)
 
     th_primary = xr.Dataset(
-        {"tmax": (["lat", "lon"], th_tmax["5d_all"].astype(np.float32)),
-         "tmin": (["lat", "lon"], th_tmin["5d_all"].astype(np.float32))},
+        {"tmax": (["lat", "lon"], th_tmax[primary_key].astype(np.float32)),
+         "tmin": (["lat", "lon"], th_tmin[primary_key].astype(np.float32))},
         coords={"lat": lats, "lon": lons},
     )
     th_primary.to_netcdf(path_heatwave_threshold)
@@ -325,7 +374,7 @@ def main():
     # 6. Build events DataFrame with metrics
     # ------------------------------------------------------------------
     print("Building events with metrics ...")
-    th_primary_tmax = th_tmax["5d_all"]  # (lat, lon) — already in memory
+    th_primary_tmax = th_tmax[primary_key]  # (lat, lon) — already in memory
 
     records = []
     for idx in range(n_lat * n_lon):
@@ -341,8 +390,14 @@ def main():
             ei = events["end_idxs"][j]
             pi = events["peak_idxs"][j]
 
-            tmax_ev = tmax[si : ei + 1, ilat, ilon]
-            tmin_ev = tmin[si : ei + 1, ilat, ilon]
+            # Raw tmax/tmin: always used for intensity (physical temperature)
+            tmax_ev     = tmax[si : ei + 1, ilat, ilon]
+            tmin_ev     = tmin[si : ei + 1, ilat, ilon]
+
+            # Amplitude and severity use the same array as detection/threshold
+            # to guarantee consistency (no negative severity).
+            # --raw: tmax_det == tmax  |  smoothed: tmax_det == tmax_5d
+            tmax_det_ev = tmax_det[si : ei + 1, ilat, ilon]
 
             records.append({
                 "lat": lat,
@@ -352,8 +407,8 @@ def main():
                 "end_date": pd.Timestamp(time_vals[ei]),
                 "duration": ei - si + 1,
                 "intensity": float(np.nanmean((tmax_ev + tmin_ev) / 2)),
-                "amplitude": float(np.nanmax(tmax_ev)) - th_px,
-                "severity": float(np.nansum(tmax_ev - th_px)),
+                "amplitude": float(np.nanmax(tmax_det_ev)) - th_px,
+                "severity":  float(np.nansum(tmax_det_ev - th_px)),
             })
 
     df = pd.DataFrame(records)
