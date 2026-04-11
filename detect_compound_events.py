@@ -32,13 +32,15 @@ import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
+from detect_heatwaves import rolling_mean_5d
+
 
 # ---------------------------------------------------------------------------
 # Per-pixel helper
 # ---------------------------------------------------------------------------
 
 def find_compound_events_pixel(
-    lat, lon, tmax_1d, spei5_1d, fd_mask_1d,
+    lat, lon, tmax_1d, tmax_5d_1d, spei5_1d, fd_mask_1d,
     hw_threshold, fd_threshold,
     fd_events_pixel, hw_events_pixel, time,
 ):
@@ -72,10 +74,14 @@ def find_compound_events_pixel(
         i0 = np.searchsorted(time, s)
         i1 = np.searchsorted(time, e, side="right")
         fd_on = fd_mask_1d[i0:i1] == 1
-        spei_ov = spei5_1d[i0:i1][fd_on]
-        tmax_ov = tmax_1d[i0:i1][fd_on]
+        spei_ov    = spei5_1d[i0:i1][fd_on]
+        tmax_5d_ov = tmax_5d_1d[i0:i1][fd_on]
         if len(spei_ov) == 0:
             continue
+        # hw_amplitude and hw_severity use tmax_5d_ov (5-day rolling mean),
+        # NOT raw tmax_ov. hw_threshold is the 90th percentile of tmax_5d,
+        # so both must be on the same scale to guarantee non-negative values.
+        # See CLAUDE.md § Methodological Decisions for full rationale.
         records.append({
             "lat": lat,
             "lon": lon,
@@ -87,9 +93,9 @@ def find_compound_events_pixel(
             "overlap_end":      pd.Timestamp(e),
             "overlap_duration": int((e - s) / np.timedelta64(1, "D")) + 1,
             "fd_amplitude":     float(spei_ov.min()),
-            "hw_amplitude":     float((tmax_ov - hw_threshold).max()),
+            "hw_amplitude":     float((tmax_5d_ov - hw_threshold).max()),
             "fd_severity":      float((fd_threshold - spei_ov).sum()),
-            "hw_severity":      float((tmax_ov - hw_threshold).sum()),
+            "hw_severity":      float((tmax_5d_ov - hw_threshold).sum()),
         })
     return records
 
@@ -167,8 +173,9 @@ def main():
     lats = common_pixels["lat"].values
     lons = common_pixels["lon"].values
 
-    tmax_np = tmax.values                    # (time, lat, lon)
-    spei5_np = spei5.values                  # (time, lat, lon)
+    tmax_np = tmax.values.astype(np.float32)  # (time, lat, lon)
+    tmax_5d_np = rolling_mean_5d(tmax_np)     # (time, lat, lon) — 5-day rolling mean
+    spei5_np = spei5.values                   # (time, lat, lon)
     fdmask_np = fd_mask.values               # (time, lat, lon)
     hwthresh_np = hw_threshold.values        # (lat, lon)
     fdthresh_np = fd_threshold.values        # (lat, lon)
@@ -184,6 +191,7 @@ def main():
             delayed(find_compound_events_pixel)(
                 lats[i], lons[i],
                 tmax_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
+                tmax_5d_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
                 spei5_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
                 fdmask_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
                 float(hwthresh_np[lat_idx[lats[i]], lon_idx[lons[i]]]),
