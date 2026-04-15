@@ -5,11 +5,13 @@ Detect sub-seasonal droughts from SPEI-5d using a threshold-based run theory app
 Criteria
 --------
 (a) Threshold    : SPEI-5d < -0.84 (~20th percentile), consistent with flash drought threshold.
-(b) Min duration : 15 days (same as flash droughts).
+(b) Min duration : 10 days — reduced from 15d to capture short sub-seasonal events;
+                   consistent with the effective below-threshold duration of flash droughts
+                   (FD 15d minimum includes ~5d onset above threshold).
 (c) Max duration : 90 days (sub-seasonal scale; longer events are filtered as climatological
                    dry conditions, particularly relevant for arid coastal / altiplano regions
                    of Peru).
-(d) Gap tolerance: up to 4 consecutive days above threshold allowed within an event
+(d) Gap tolerance: up to 3 consecutive days above threshold allowed within an event
                    (sub-pentad noise; consistent with flash drought detection).
 
 Usage:
@@ -32,9 +34,9 @@ from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
 THRESHOLD     = -0.84   # SPEI-5d ~ 20th percentile
-MIN_DURATION  = 15      # days
+MIN_DURATION  = 10      # days — reduced from 15d to capture short sub-seasonal events
 MAX_DURATION  = 90      # days — filters climatological aridity
-GAP_TOLERANCE = 4       # consecutive days above threshold allowed within an event
+GAP_TOLERANCE = 3       # consecutive days above threshold allowed within an event
 
 INDEX_COLS = ["lat", "lon", "start_date", "peak_date", "end_date"]
 

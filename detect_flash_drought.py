@@ -26,7 +26,8 @@ import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
-MAX_DURATION = 90   # days — filters climatological aridity in arid regions of Peru
+MAX_DURATION  = 90  # days — filters climatological aridity in arid regions of Peru
+GAP_TOLERANCE = 3   # consecutive days above 20th pctl allowed within an event
 
 INDEX_COLS = ["lat", "lon", "start_date", "peak_date", "end_date"]
 
@@ -44,6 +45,8 @@ def flash_droughts_1d(pctl):
     (c) Mean pentad-SPEI percentile of the event <= 30th.
     (d) Event ends at the pentad *before* recovery to >=20th;
         minimum duration of 3 pentads (15 days).
+        Gap tolerance of 3 consecutive days above 20th pctl allowed within
+        the below-threshold phase (sub-pentad noise).
     (e) Maximum duration of 90 days — events longer than one season
         are filtered as climatological dry conditions, particularly
         relevant for arid coastal / altiplano regions of Peru.
@@ -106,7 +109,7 @@ def flash_droughts_1d(pctl):
                 gap = 0
             else:
                 gap += 1
-                if gap > 4:
+                if gap > GAP_TOLERANCE:
                     break
 
         # 4. find peak (minimum SPEI percentile) within event
