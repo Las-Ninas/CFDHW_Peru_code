@@ -1,9 +1,25 @@
-period_begin, period_end = "1981-01-01", "2015-12-31"
-start_year, end_year = 1981, 2015 
+import numpy as np
+import xarray as xr
+
+# reference period used for computing 90th percentile of tmax/tmin for heatwave detection
 ref_begin, ref_end = "1981-01-01", "2010-12-31"
+
+# observation period
+period_begin, period_end = "1981-01-01", "2015-12-31"
+
+# years of observation period
+start_year, end_year = 1981, 2015 
+years = np.arange(start_year, end_year + 1)
+n_years = len(years)
+
+# we might want to limit our analyis to warm months only
+months = np.arange(1, 13)
 warm_months = [9, 10, 11, 12, 1, 2, 3, 4]
+
+# standard color map
 cmap = 'YlOrRd'
 
+# cities in different climatological regions
 reference_coordinates = {
     'Tumbes': (-80.5, -7), # north coast
     'Cajamarca': (-6.5, -78.5), # north Andes
@@ -11,3 +27,8 @@ reference_coordinates = {
     'Juliaca': (-16, -70), # South Andes, highest region
     'Iquitos': (-4, -74), # Amazon basin
 }
+
+# boolean mask for Peru
+ds = xr.open_dataset("../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc")
+mask_peru = ~np.isnan(ds.tmax.isel(time=1000))
+del ds
