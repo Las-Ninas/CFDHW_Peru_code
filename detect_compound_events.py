@@ -4,6 +4,16 @@ the FD and HW boolean masks, then computing per-event overlap metrics
 (duration, amplitude, severity) and co-occurrence statistics (hazard ratio,
 compound ratio).
 
+Per-event metrics include individual FD/HW amplitudes and severities, plus
+a joint compound severity following Alizadeh et al. (2023,
+doi:10.1029/2023GL105453):
+
+    cp_severity = sum( -SPEI-5d × normalized_tmax_5d )
+
+where normalized_tmax_5d = (tmax_5d - p25) / (p75 - p25), with p25/p75
+computed from tmax_5d over the reference period (1981–2010). The sum is
+taken over all days in the compound event overlap window.
+
 Usage:
 
 datalad run \
@@ -32,21 +42,39 @@ import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
+from constants import ref_begin, ref_end
 from detect_heatwaves import rolling_mean_5d
 
 
 # ---------------------------------------------------------------------------
-# Per-pixel helper
+# Per-pixel helpers
 # ---------------------------------------------------------------------------
+
+def _compound_severity(spei5, tmax_5d, tmax_5d_p25, tmax_5d_p75):
+    """Compound severity over the overlap window (daily sum).
+
+    cp_severity = sum( -spei5 * normalized_tmax )
+
+    where normalized_tmax = (tmax_5d - p25) / (p75 - p25),
+    with p25/p75 estimated from tmax_5d over the reference period.
+    """
+    iqr = tmax_5d_p75 - tmax_5d_p25
+    if iqr == 0:
+        return np.nan
+    norm_tmax = (tmax_5d - tmax_5d_p25) / iqr
+    return float(np.nansum(-spei5 * norm_tmax))
+
 
 def find_compound_events_pixel(
     lat, lon, tmax_1d, tmax_5d_1d, spei5_1d, fd_mask_1d,
-    hw_threshold, fd_threshold,
+    hw_threshold, fd_threshold, tmax_5d_p25, tmax_5d_p75,
     fd_events_pixel, hw_events_pixel, time,
 ):
     """Find all overlapping FD-HW event pairs for a single pixel.
 
-    Returns a list of dicts with overlap window, amplitudes and severities.
+    Returns a list of dicts with overlap window, amplitudes, individual
+    severities (fd_severity, hw_severity), and compound severity
+    (cp_severity = sum of daily -SPEI-5d × normalized_tmax_5d).
     """
     if len(fd_events_pixel) == 0 or len(hw_events_pixel) == 0:
         return []
@@ -96,6 +124,9 @@ def find_compound_events_pixel(
             "fd_severity":      float((spei_ov - fd_threshold).sum()),
             "hw_amplitude":     float((tmax_5d_ov - hw_threshold).max()),
             "hw_severity":      float((tmax_5d_ov - hw_threshold).sum()),
+            "cp_severity":      float(_compound_severity(
+                                    spei5_1d[i0:i1], tmax_5d_1d[i0:i1],
+                                    tmax_5d_p25, tmax_5d_p75)),
         })
     return records
 
@@ -180,6 +211,12 @@ def main():
     hwthresh_np = hw_threshold.values        # (lat, lon)
     fdthresh_np = fd_threshold.values        # (lat, lon)
 
+    # 25th/75th percentiles of tmax_5d over the reference period (for cp_severity)
+    ref_mask = (tmax.time >= np.datetime64(ref_begin)) & (tmax.time <= np.datetime64(ref_end))
+    tmax_5d_ref = tmax_5d_np[ref_mask.values]
+    tmax_5d_p25 = np.nanpercentile(tmax_5d_ref, 25, axis=0)  # (lat, lon)
+    tmax_5d_p75 = np.nanpercentile(tmax_5d_ref, 75, axis=0)  # (lat, lon)
+
     lat_idx = {float(v): i for i, v in enumerate(tmax.lat.values)}
     lon_idx = {float(v): i for i, v in enumerate(tmax.lon.values)}
 
@@ -196,6 +233,8 @@ def main():
                 fdmask_np[:, lat_idx[lats[i]], lon_idx[lons[i]]],
                 float(hwthresh_np[lat_idx[lats[i]], lon_idx[lons[i]]]),
                 float(fdthresh_np[lat_idx[lats[i]], lon_idx[lons[i]]]),
+                float(tmax_5d_p25[lat_idx[lats[i]], lon_idx[lons[i]]]),
+                float(tmax_5d_p75[lat_idx[lats[i]], lon_idx[lons[i]]]),
                 fd_by_pixel[(lats[i], lons[i])],
                 hw_by_pixel[(lats[i], lons[i])],
                 time,
