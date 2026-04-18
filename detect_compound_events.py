@@ -147,7 +147,7 @@ def main():
     fd_metrics = pd.read_pickle(path_fd_events)
     hw_metrics = pd.read_pickle(path_hw_events)
     hw_threshold = xr.open_dataset(path_hw_threshold)["tmax"]
-    fd_threshold = xr.open_dataset(path_fd_threshold)["spei5"]
+    fd_threshold = xr.open_dataset(path_fd_threshold)["spei5_p40"]
 
     time = tmax.time.values
 

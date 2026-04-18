@@ -248,12 +248,16 @@ def main():
     # ------------------------------------------------------------------
     print("Building events with metrics ...")
 
-    # Threshold: 20th percentile of SPEI per pixel
-    th = np.nanquantile(spei_np, 0.20, axis=2)  # (lat, lon)
+    # Thresholds: 20th and 40th percentile of SPEI per pixel
+    th20 = np.nanquantile(spei_np, 0.20, axis=2)  # (lat, lon)
+    th40 = np.nanquantile(spei_np, 0.40, axis=2)  # (lat, lon)
 
     print(f"Saving threshold to {path_fd_threshold} ...")
     th_ds = xr.Dataset(
-        {"spei5": (["lat", "lon"], th.astype(np.float32))},
+        {
+            "spei5_p20": (["lat", "lon"], th20.astype(np.float32)),
+            "spei5_p40": (["lat", "lon"], th40.astype(np.float32)),
+        },
         coords={"lat": lats, "lon": lons},
     )
     th_ds.to_netcdf(path_fd_threshold)
@@ -265,7 +269,7 @@ def main():
         if not events:
             continue
         lat, lon = float(lats[ilat]), float(lons[ilon])
-        th_px = float(th[ilat, ilon])
+        th40_px = float(th40[ilat, ilon])
 
         for j in range(len(events['start_idxs'])):
             si = events['start_idxs'][j]
@@ -282,8 +286,8 @@ def main():
                 'end_date': pd.Timestamp(time_vals[ei]),
                 'duration': ei - si + 1,
                 'intensity': -float(np.nanmean(spei_ev)),
-                'amplitude': float(abs(np.nanmin(spei_ev) - th_px)),
-                'severity': float(np.nansum(spei_ev - th_px)),
+                'amplitude': float(abs(np.nanmin(spei_ev) - th40_px)),
+                'severity': float(np.nansum(spei_ev - th40_px)),
             })
 
     df = pd.DataFrame(records)
