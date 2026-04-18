@@ -92,9 +92,9 @@ def find_compound_events_pixel(
             "overlap_start":    pd.Timestamp(s),
             "overlap_end":      pd.Timestamp(e),
             "overlap_duration": int((e - s) / np.timedelta64(1, "D")) + 1,
-            "fd_amplitude":     float(spei_ov.min()),
+            "fd_amplitude":     float((spei_ov - fd_threshold).min()),
+            "fd_severity":      float((spei_ov - fd_threshold).sum()),
             "hw_amplitude":     float((tmax_5d_ov - hw_threshold).max()),
-            "fd_severity":      float((fd_threshold - spei_ov).sum()),
             "hw_severity":      float((tmax_5d_ov - hw_threshold).sum()),
         })
     return records
