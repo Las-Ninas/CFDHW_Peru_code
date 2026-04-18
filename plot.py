@@ -1,7 +1,11 @@
 """Plotting utilities for visual verification of pipeline outputs."""
 
 from pathlib import Path
+
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import numpy as np
+import pandas as pd
 import xarray as xr
 
 
@@ -146,3 +150,130 @@ def plot_pipeline_comparison(
         Path(savefig).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(savefig, bbox_inches="tight", dpi=300)
     return fig
+
+
+def _shade_events(ax, time, mask, color, label, alpha=0.15):
+    """Shade contiguous True/1 periods in *mask* on *ax*."""
+    in_event = False
+    labeled = False
+    for i, val in enumerate(mask):
+        if val == 1 and not in_event:
+            start_i = i
+            in_event = True
+        elif val != 1 and in_event:
+            ax.axvspan(
+                time[start_i], time[i - 1],
+                color=color, alpha=alpha,
+                label=label if not labeled else None,
+            )
+            labeled = True
+            in_event = False
+    if in_event:
+        ax.axvspan(
+            time[start_i], time[-1],
+            color=color, alpha=alpha,
+            label=label if not labeled else None,
+        )
+
+
+def plot_compound_event_timeseries(
+    lat: float,
+    lon: float,
+    start_date: str,
+    end_date: str,
+    pad_days: int = 15,
+    savefig: str | None = None,
+):
+    """Plot tmax/tmin and SPEI-5d at a single pixel around a compound event.
+
+    Parameters
+    ----------
+    lat, lon : float
+        Pixel coordinates (must be on the 0.1° grid).
+    start_date, end_date : str
+        Compound event overlap window (e.g. "2007-02-04", "2007-02-09").
+    pad_days : int
+        Days of context to show before/after the event window.
+    savefig : str, optional
+        Path to save figure.
+    """
+    start = pd.Timestamp(start_date)
+    end = pd.Timestamp(end_date)
+    pad = pd.Timedelta(days=pad_days)
+    t0, t1 = start - pad, end + pad
+
+    # load data for this pixel and time window
+    ds = xr.open_dataset(
+        "../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc"
+    )
+    pixel = ds.sel(lat=lat, lon=lon, method="nearest").sel(time=slice(t0, t1))
+    tmax = pixel.tmax
+    tmin = pixel.tmin
+
+    spei = xr.open_dataset("../derivatives/flash_droughts/spei5.nc")
+    spei_pixel = spei.spei5.sel(lat=lat, lon=lon, method="nearest").sel(
+        time=slice(t0, t1)
+    )
+
+    hw_th = xr.open_dataset("../derivatives/heatwaves/heatwave_threshold.nc")
+    tmax_th = float(hw_th.tmax.sel(lat=lat, lon=lon, method="nearest"))
+    tmin_th = float(hw_th.tmin.sel(lat=lat, lon=lon, method="nearest"))
+
+    fd_th = xr.open_dataset("../derivatives/flash_droughts/flash_drought_threshold.nc")
+    spei_th_p20 = float(fd_th.spei5_p20.sel(lat=lat, lon=lon, method="nearest"))
+    spei_th_p40 = float(fd_th.spei5_p40.sel(lat=lat, lon=lon, method="nearest"))
+
+    hw_mask = xr.open_dataset("../derivatives/heatwaves/heatwave_mask.nc")
+    hw_pixel = hw_mask.heatwave.sel(lat=lat, lon=lon, method="nearest").sel(
+        time=slice(t0, t1)
+    )
+    fd_mask = xr.open_dataset("../derivatives/flash_droughts/flash_drought_mask.nc")
+    fd_pixel = fd_mask.flash_drought.sel(lat=lat, lon=lon, method="nearest").sel(
+        time=slice(t0, t1)
+    )
+    cp_mask = xr.open_dataarray("../derivatives/compound_events/compound_events_mask.nc")
+    cp_pixel = cp_mask.sel(lat=lat, lon=lon, method="nearest").sel(
+        time=slice(t0, t1)
+    )
+
+    time = pixel.time.values
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+
+    # -- event shading: heatwave on temp panel, flash drought on SPEI panel --
+    _shade_events(ax1, time, hw_pixel.values, color="#E74C3C", label="heatwave")
+    _shade_events(ax2, time, fd_pixel.values, color="#8E44AD", label="flash drought")
+    for ax in (ax1, ax2):
+        _shade_events(ax, time, cp_pixel.values, color="#2ECC71", alpha=0.25, label="compound")
+
+    # -- top panel: temperatures --
+    tmax_5d = tmax.rolling(time=5, center=True).mean()
+    tmin_5d = tmin.rolling(time=5, center=True).mean()
+    ax1.plot(time, tmax.values, color="#E74C3C", alpha=0.3, lw=0.8)
+    ax1.plot(time, tmin.values, color="#3498DB", alpha=0.3, lw=0.8)
+    ax1.plot(time, tmax_5d.values, color="#E74C3C", label="tmax (5d)")
+    ax1.plot(time, tmin_5d.values, color="#3498DB", label="tmin (5d)")
+    ax1.axhline(tmax_th, color="#E74C3C", ls="--", lw=0.8, label=f"tmax 90th ({tmax_th:.1f}°C)")
+    ax1.axhline(tmin_th, color="#3498DB", ls="--", lw=0.8, label=f"tmin 90th ({tmin_th:.1f}°C)")
+    ax1.set_ylabel("Temperature (°C)")
+    ax1.legend(loc="upper right", fontsize=8)
+
+    # -- bottom panel: SPEI-5d --
+    ax2.plot(time, spei_pixel.values, color="#2C3E50", label="SPEI-5d")
+    ax2.axhline(spei_th_p40, color="#D4AC0D", ls="--", lw=0.8, label=f"40th pctl ({spei_th_p40:.2f})")
+    ax2.axhline(spei_th_p20, color="#8E44AD", ls="--", lw=0.8, label=f"20th pctl ({spei_th_p20:.2f})")
+    ax2.axhline(0, color="grey", ls="-", lw=0.5)
+    ax2.set_ylabel("SPEI-5d")
+    ax2.set_xlabel("Date")
+    ax2.legend(loc="upper right", fontsize=8)
+    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
+    ax2.xaxis.set_major_locator(mdates.WeekdayLocator(interval=1))
+    fig.autofmt_xdate(rotation=30)
+
+    fig.suptitle(
+        f"Compound event at ({lat:.2f}, {lon:.2f}): {start.date()} – {end.date()}",
+    )
+    fig.tight_layout()
+    if savefig:
+        Path(savefig).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(savefig, bbox_inches="tight", dpi=300)

@@ -1,5 +1,9 @@
+from pathlib import Path
+
 import numpy as np
 import xarray as xr
+
+_CODE_DIR = Path(__file__).resolve().parent
 
 # reference period used for computing 90th percentile of tmax/tmin for heatwave detection
 ref_begin, ref_end = "1981-01-01", "2010-12-31"
@@ -16,8 +20,13 @@ n_years = len(years)
 months = np.arange(1, 13)
 warm_months = [9, 10, 11, 12, 1, 2, 3, 4]
 
-# standard color map
-cmap = 'YlOrRd'
+# the time axis
+#time = 
+
+# standard color maps
+cmap_hw = 'YlOrRd'    # heatwave: yellow → orange → red
+cmap_fd = 'YlOrBr_r'  # flash drought: dark brown (severe) → light (mild)
+cmap_cp = 'inferno_r'    # compound events: yellow → red → dark purple
 
 # cities in different climatological regions
 reference_coordinates = {
@@ -29,6 +38,6 @@ reference_coordinates = {
 }
 
 # boolean mask for Peru
-ds = xr.open_dataset("../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc")
+ds = xr.open_dataset(_CODE_DIR / "../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc")
 mask_peru = ~np.isnan(ds.tmax.isel(time=1000))
 del ds

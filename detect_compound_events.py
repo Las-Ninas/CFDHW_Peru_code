@@ -117,9 +117,9 @@ def find_compound_events_pixel(
             "fd_end":           pd.Timestamp(fd_e[fi[k]]),
             "hw_start":         pd.Timestamp(hw_s[hi[k]]),
             "hw_end":           pd.Timestamp(hw_e[hi[k]]),
-            "overlap_start":    pd.Timestamp(s),
-            "overlap_end":      pd.Timestamp(e),
-            "overlap_duration": int((e - s) / np.timedelta64(1, "D")) + 1,
+            "start_date":       pd.Timestamp(s),
+            "end_date":         pd.Timestamp(e),
+            "duration":         int((e - s) / np.timedelta64(1, "D")) + 1,
             "fd_amplitude":     float((spei_ov - fd_threshold).min()),
             "fd_severity":      float((spei_ov - fd_threshold).sum()),
             "hw_amplitude":     float((tmax_5d_ov - hw_threshold).max()),
@@ -246,7 +246,7 @@ def main():
     records = [r for pixel_records in results for r in pixel_records]
     df = pd.DataFrame(records)
     if not df.empty:
-        df = df.set_index(["lat", "lon"])
+        df = df.set_index(["lat", "lon", "start_date", "end_date"]).sort_index()
     df.to_pickle(path_events_metrics)
     print(f"  Saved {len(df):,} compound events to {path_events_metrics}")
 
