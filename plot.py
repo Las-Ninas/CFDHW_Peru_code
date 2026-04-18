@@ -152,6 +152,69 @@ def plot_pipeline_comparison(
     return fig
 
 
+def plot_most_extreme_event(
+    start_date,
+    cp_metrics: pd.DataFrame,
+    hw_mask: xr.DataArray,
+    fd_mask: xr.DataArray,
+    cp_mask: xr.DataArray,
+    peru_shp=None,
+    savefig: str | None = None,
+):
+    """Plot spatial maps of masks and severity for a compound event on a given day.
+
+    Parameters
+    ----------
+    start_date : pd.Timestamp or datetime-like
+        Day to visualise (events overlapping this day are selected).
+    cp_metrics : pd.DataFrame
+        Compound event metrics with MultiIndex (lat, lon, start_date, end_date).
+    hw_mask, fd_mask, cp_mask : xr.DataArray
+        Boolean event masks with a ``time`` dimension.
+    peru_shp : GeoDataFrame, optional
+        Peru boundary shapefile for overlay.
+    savefig : str, optional
+        Path to save figure.
+    """
+    from constants import cmap_hw, cmap_fd, cmap_cp
+
+    cp = cp_metrics.reset_index()
+    event_mask = (cp.start_date < start_date) & (cp.end_date > start_date)
+    candidate_event_metrics = cp[event_mask].set_index(["lat", "lon"])
+    ds = xr.Dataset.from_dataframe(candidate_event_metrics).sortby(["lat", "lon"])
+
+    # reindex onto the full grid to prevent pcolormesh extrapolation artifacts
+    ds = ds.reindex(lat=hw_mask.lat, lon=hw_mask.lon)
+
+    fig, axes = plt.subplots(2, 3, figsize=(12, 8))
+
+    hw_mask.sel(time=start_date).plot(ax=axes[0, 0])
+    fd_mask.sel(time=start_date).plot(ax=axes[0, 1])
+    cp_mask.sel(time=start_date).plot(ax=axes[0, 2])
+    axes[0, 0].set_title("Location experiencing a heatwave")
+    axes[0, 1].set_title("Location experiencing a flash drought")
+    axes[0, 2].set_title("Location experiencing a compound event")
+
+    ds.hw_severity.plot(ax=axes[1, 0], cmap=cmap_hw, center=False)
+    ds.fd_severity.plot(ax=axes[1, 1], cmap=cmap_fd)
+    ds.cp_severity.plot(ax=axes[1, 2], cmap=cmap_cp)
+    axes[1, 0].set_title("Heatwave severity of a compound event")
+    axes[1, 1].set_title("Flash drought severity of a compound event")
+    axes[1, 2].set_title("Compound event severity")
+
+    for ax in axes.flatten():
+        if peru_shp is not None:
+            peru_shp.boundary.plot(ax=ax, color="black", linewidth=1)
+        ax.axis("equal")
+
+    plt.suptitle(f"Compound event around {pd.Timestamp(start_date).date()}", y=1)
+    plt.tight_layout()
+    if savefig:
+        Path(savefig).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(savefig, bbox_inches="tight", dpi=300)
+    plt.show()
+
+
 def _shade_events(ax, time, mask, color, label, alpha=0.15):
     """Shade contiguous True/1 periods in *mask* on *ax*."""
     in_event = False
