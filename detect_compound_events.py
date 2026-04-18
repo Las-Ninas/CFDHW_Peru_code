@@ -187,7 +187,8 @@ def main():
     # ------------------------------------------------------------------
     print("Computing compound mask (FD AND HW) ...")
     hw_mask, fd_mask = xr.align(hw_mask, fd_mask, join="inner")
-    compound_mask = ((hw_mask == 1) & (fd_mask == 1)).astype(float)
+    invalid = hw_mask.isnull() | fd_mask.isnull()
+    compound_mask = ((hw_mask == 1) & (fd_mask == 1)).astype(float).where(~invalid)
     compound_mask.name = "compound_event"
     compound_mask.to_netcdf(path_compound_mask)
     print(f"  Saved {path_compound_mask}")
