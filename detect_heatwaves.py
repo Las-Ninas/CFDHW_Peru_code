@@ -375,6 +375,7 @@ def main():
     # ------------------------------------------------------------------
     print("Building events with metrics ...")
     th_primary_tmax = th_tmax[primary_key]  # (lat, lon) — already in memory
+    th_primary_tmin = th_tmin[primary_key]  # (lat, lon) — already in memory
 
     records = []
     for idx in range(n_lat * n_lon):
@@ -383,7 +384,8 @@ def main():
             continue
         ilat, ilon = divmod(idx, n_lon)
         lat, lon = float(lats[ilat]), float(lons[ilon])
-        th_px = float(th_primary_tmax[ilat, ilon])
+        th_px_tmax = float(th_primary_tmax[ilat, ilon])
+        th_px_tmin = float(th_primary_tmin[ilat, ilon])
 
         for j in range(len(events["start_idxs"])):
             si = events["start_idxs"][j]
@@ -398,6 +400,7 @@ def main():
             # to guarantee consistency (no negative severity).
             # --raw: tmax_det == tmax  |  smoothed: tmax_det == tmax_5d
             tmax_det_ev = tmax_det[si : ei + 1, ilat, ilon]
+            tmin_det_ev = tmin_det[si : ei + 1, ilat, ilon]
 
             records.append({
                 "lat": lat,
@@ -406,9 +409,9 @@ def main():
                 "peak_date": pd.Timestamp(time_vals[pi]),
                 "end_date": pd.Timestamp(time_vals[ei]),
                 "duration": ei - si + 1,
-                "intensity": float(np.nanmean((tmax_ev + tmin_ev) / 2)),
-                "amplitude": float(np.nanmax(tmax_det_ev)) - th_px,
-                "severity":  float(np.nansum(tmax_det_ev - th_px)),
+                "intensity": float(np.nanmean((tmax_det_ev - th_px_tmax))),
+                "amplitude": float(np.nanmax(tmax_det_ev)) - th_px_tmax,
+                "severity":  float(np.nansum(tmax_det_ev - th_px_tmax)),
             })
 
     df = pd.DataFrame(records)
