@@ -95,6 +95,8 @@ def flash_droughts_1d(pctl):
             if pctl[k] >= 40:
                 start_idx = k + 1  # day after the >= 40 value
                 break
+            if pctl[k] <= 20:
+                break  # another below-threshold phase in between — disqualify
         if start_idx is None or start_idx <= consumed_up_to:
             continue
 
@@ -267,7 +269,7 @@ def main():
                 'peak_date': pd.Timestamp(time_vals[pi]),
                 'end_date': pd.Timestamp(time_vals[ei]),
                 'duration': ei - si + 1,
-                'intensity': float(np.nanmean(spei_ev)),
+                'intensity': -float(np.nanmean(spei_ev)),
                 'amplitude': float(abs(np.nanmin(spei_ev) - th_px)),
                 'severity': float(np.nansum(spei_ev - th_px)),
             })
