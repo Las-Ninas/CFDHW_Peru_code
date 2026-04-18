@@ -40,6 +40,10 @@ def flash_droughts_1d(pctl):
     Criteria
     --------
     (a) Pentad-SPEI percentile drops from >=40th to <=20th.
+        The backward walk from a <=20 crossing to the >=40 onset must not
+        pass through any other <=20 values; if it does, the crossing is
+        disqualified (prevents a later crossing from inheriting an onset
+        that belongs to an earlier, separate below-threshold phase).
     (b) From start to peak, no more than one 5-day window with
         decline rate < 5 pctl pts.
     (c) Mean pentad-SPEI percentile of the event <= 30th.
