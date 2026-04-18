@@ -285,8 +285,8 @@ def main():
                 'peak_date': pd.Timestamp(time_vals[pi]),
                 'end_date': pd.Timestamp(time_vals[ei]),
                 'duration': ei - si + 1,
-                'intensity': -float(np.nanmean(spei_ev)),
-                'amplitude': float(abs(np.nanmin(spei_ev) - th40_px)),
+                'intensity': float(np.nanmean(spei_ev)),
+                'amplitude': float(np.nanmin(spei_ev) - th40_px),
                 'severity': float(np.nansum(spei_ev - th40_px)),
             })
 
