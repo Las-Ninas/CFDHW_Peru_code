@@ -28,6 +28,7 @@ from joblib_progress import joblib_progress
 
 MAX_DURATION  = 90  # days — filters climatological aridity in arid regions of Peru
 GAP_TOLERANCE = 3   # consecutive days above 20th pctl allowed within an event
+MIN_DAYS_BELOW20 = 5  # minimum days ≤20th pctl within the event (one pentad)
 
 INDEX_COLS = ["lat", "lon", "start_date", "peak_date", "end_date"]
 
@@ -54,6 +55,9 @@ def flash_droughts_1d(pctl):
     (e) Maximum duration of 90 days — events longer than one season
         are filtered as climatological dry conditions, particularly
         relevant for arid coastal / altiplano regions of Peru.
+    (f) At least 5 days (one pentad) with percentile ≤20th within the
+        event. Prevents accepting events where the signal barely dips
+        below threshold.
 
     Parameters
     ----------
@@ -144,6 +148,10 @@ def flash_droughts_1d(pctl):
         # criterion (e): duration <= 90 days (filters climatological aridity)
         duration = end_idx - start_idx + 1
         if duration < 15 or duration > MAX_DURATION:
+            continue
+
+        # criterion (f): at least one pentad (5 days) spent ≤20th pctl
+        if np.sum(event_pctl <= 20) < MIN_DAYS_BELOW20:
             continue
 
         # criterion (c): mean percentile <= 30
