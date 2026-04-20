@@ -33,3 +33,8 @@ dependencies = [
     "notebook",
     "matplotlib-inline",
 ]
+
+[dependency-groups]
+dev = [
+    "svgutils>=0.3.4",
+]
