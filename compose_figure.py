@@ -48,6 +48,9 @@ plt.rcParams.update(
 peru_shp = gpd.read_file(
     "../sourcedata/shapefiles/limite_peru/limite_peru.shp"
 ).to_crs(epsg=4326)
+vertientes_shp = gpd.read_file(
+    "../sourcedata/shapefiles/vertientes/Vertientes.shp"
+).to_crs(epsg=4326)
 
 hw_metrics = pd.read_pickle("../derivatives/heatwaves/events_metrics.pkl")
 fd_metrics = pd.read_pickle("../derivatives/flash_droughts/events_metrics.pkl")
@@ -250,6 +253,7 @@ for i, (name, ds, cmap) in enumerate(datasets):
         da = ds[var]
         im = da.plot(ax=ax, cmap=cmap, add_colorbar=False)
         peru_shp.boundary.plot(ax=ax, color="black", linewidth=0.5)
+        vertientes_shp.boundary.plot(ax=ax, color="black", linewidth=0.3, linestyle="--")
         ax.set_aspect("equal")
 
         # Left column: row name annotation; others: hide y labels
