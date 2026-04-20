@@ -155,6 +155,8 @@ def plot_pipeline_comparison(
 def plot_most_extreme_event(
     start_date,
     cp_metrics: pd.DataFrame,
+    hw_metrics: pd.DataFrame,
+    fd_metrics: pd.DataFrame,
     hw_mask: xr.DataArray,
     fd_mask: xr.DataArray,
     cp_mask: xr.DataArray,
@@ -169,6 +171,9 @@ def plot_most_extreme_event(
         Day to visualise (events overlapping this day are selected).
     cp_metrics : pd.DataFrame
         Compound event metrics with MultiIndex (lat, lon, start_date, end_date).
+    hw_metrics, fd_metrics : pd.DataFrame
+        Full heatwave / flash drought event metrics with MultiIndex
+        (lat, lon, start_date, peak_date, end_date).
     hw_mask, fd_mask, cp_mask : xr.DataArray
         Boolean event masks with a ``time`` dimension.
     peru_shp : GeoDataFrame, optional
@@ -178,28 +183,43 @@ def plot_most_extreme_event(
     """
     from constants import cmap_hw, cmap_fd, cmap_cp
 
-    cp = cp_metrics.reset_index()
-    event_mask = (cp.start_date < start_date) & (cp.end_date > start_date)
-    candidate_event_metrics = cp[event_mask].set_index(["lat", "lon"])
-    ds = xr.Dataset.from_dataframe(candidate_event_metrics).sortby(["lat", "lon"])
+    target = pd.Timestamp(start_date)
 
-    # reindex onto the full grid to prevent pcolormesh extrapolation artifacts
-    ds = ds.reindex(lat=hw_mask.lat, lon=hw_mask.lon)
+    # all HW events overlapping the target date, at any pixel
+    hw = hw_metrics.reset_index()
+    hw_active = hw[(hw.start_date <= target) & (hw.end_date >= target)]
+    hw_ds = (xr.Dataset.from_dataframe(hw_active.set_index(["lat", "lon"]))
+             .sortby(["lat", "lon"])
+             .reindex(lat=hw_mask.lat, lon=hw_mask.lon))
+
+    # all FD events overlapping the target date, at any pixel
+    fd = fd_metrics.reset_index()
+    fd_active = fd[(fd.start_date <= target) & (fd.end_date >= target)]
+    fd_ds = (xr.Dataset.from_dataframe(fd_active.set_index(["lat", "lon"]))
+             .sortby(["lat", "lon"])
+             .reindex(lat=hw_mask.lat, lon=hw_mask.lon))
+
+    # compound events overlapping the target date
+    cp = cp_metrics.reset_index()
+    cp_active = cp[(cp.start_date <= target) & (cp.end_date >= target)]
+    cp_ds = (xr.Dataset.from_dataframe(cp_active.set_index(["lat", "lon"]))
+             .sortby(["lat", "lon"])
+             .reindex(lat=hw_mask.lat, lon=hw_mask.lon))
 
     fig, axes = plt.subplots(2, 3, figsize=(12, 8))
 
-    hw_mask.sel(time=start_date).plot(ax=axes[0, 0])
-    fd_mask.sel(time=start_date).plot(ax=axes[0, 1])
-    cp_mask.sel(time=start_date).plot(ax=axes[0, 2])
+    hw_mask.sel(time=start_date).plot(ax=axes[0, 0], cmap='Grays')
+    fd_mask.sel(time=start_date).plot(ax=axes[0, 1], cmap='Grays')
+    cp_mask.sel(time=start_date).plot(ax=axes[0, 2], cmap='Grays')
     axes[0, 0].set_title("Location experiencing a heatwave")
     axes[0, 1].set_title("Location experiencing a flash drought")
     axes[0, 2].set_title("Location experiencing a compound event")
 
-    ds.hw_severity.plot(ax=axes[1, 0], cmap=cmap_hw, center=False)
-    ds.fd_severity.plot(ax=axes[1, 1], cmap=cmap_fd)
-    ds.cp_severity.plot(ax=axes[1, 2], cmap=cmap_cp)
-    axes[1, 0].set_title("Heatwave severity of a compound event")
-    axes[1, 1].set_title("Flash drought severity of a compound event")
+    hw_ds.severity.plot(ax=axes[1, 0], cmap=cmap_hw, center=False)
+    fd_ds.severity.plot(ax=axes[1, 1], cmap=cmap_fd)
+    cp_ds.cp_severity.plot(ax=axes[1, 2], cmap=cmap_cp)
+    axes[1, 0].set_title("Heatwave severity")
+    axes[1, 1].set_title("Flash drought severity")
     axes[1, 2].set_title("Compound event severity")
 
     for ax in axes.flatten():
@@ -215,35 +235,38 @@ def plot_most_extreme_event(
     plt.show()
 
 
-def _shade_events(ax, time, mask, color, label, alpha=0.15):
+def _shade_events(ax, time, mask, color, label, alpha=0.15, hatch=None):
     """Shade contiguous True/1 periods in *mask* on *ax*."""
     in_event = False
     labeled = False
+    kwargs = dict(alpha=alpha, label=None)
+    if hatch:
+        kwargs.update(facecolor="none", edgecolor=color, hatch=hatch)
+    else:
+        kwargs.update(color=color)
     for i, val in enumerate(mask):
         if val == 1 and not in_event:
             start_i = i
             in_event = True
         elif val != 1 and in_event:
-            ax.axvspan(
-                time[start_i], time[i - 1],
-                color=color, alpha=alpha,
-                label=label if not labeled else None,
-            )
+            kwargs["label"] = label if not labeled else None
+            ax.axvspan(time[start_i], time[i - 1], **kwargs)
             labeled = True
             in_event = False
     if in_event:
-        ax.axvspan(
-            time[start_i], time[-1],
-            color=color, alpha=alpha,
-            label=label if not labeled else None,
-        )
+        kwargs["label"] = label if not labeled else None
+        ax.axvspan(time[start_i], time[-1], **kwargs)
 
 
 def plot_compound_event_timeseries(
-    lat: float,
-    lon: float,
-    start_date: str,
-    end_date: str,
+    event: pd.Series,
+    ds: xr.Dataset,
+    spei: xr.Dataset,
+    hw_threshold: xr.Dataset,
+    fd_threshold: xr.Dataset,
+    hw_mask: xr.DataArray,
+    fd_mask: xr.DataArray,
+    cp_mask: xr.DataArray,
     pad_days: int = 15,
     savefig: str | None = None,
 ):
@@ -251,80 +274,89 @@ def plot_compound_event_timeseries(
 
     Parameters
     ----------
-    lat, lon : float
-        Pixel coordinates (must be on the 0.1° grid).
-    start_date, end_date : str
-        Compound event overlap window (e.g. "2007-02-04", "2007-02-09").
+    event : pd.Series
+        A single row from ``cp_metrics`` (via ``.iloc[i]`` or ``.loc[...]``).
+        Must contain ``lat``, ``lon`` (as columns or index levels) and date
+        columns ``fd_start``, ``fd_end``, ``hw_start``, ``hw_end``.
+    ds : xr.Dataset
+        Combined dataset with ``tmax`` and ``tmin`` variables.
+    spei : xr.Dataset
+        SPEI dataset with ``spei5`` variable.
+    hw_threshold : xr.Dataset
+        Heatwave threshold dataset with ``tmax`` and ``tmin`` variables.
+    fd_threshold : xr.Dataset
+        Flash drought threshold dataset with ``spei5_p20`` and ``spei5_p40``.
+    hw_mask, fd_mask, cp_mask : xr.DataArray
+        Boolean event masks with a ``time`` dimension.
     pad_days : int
         Days of context to show before/after the event window.
     savefig : str, optional
         Path to save figure.
     """
-    start = pd.Timestamp(start_date)
-    end = pd.Timestamp(end_date)
+    lat = event.lat if hasattr(event, 'lat') else event.name[0]
+    lon = event.lon if hasattr(event, 'lon') else event.name[1]
+    cp_start = pd.Timestamp(event.start_date)
+    cp_end = pd.Timestamp(event.end_date)
+    dates = [event.fd_start, event.fd_end, event.hw_start, event.hw_end]
+    start = pd.Timestamp(min(dates))
+    end = pd.Timestamp(max(dates))
     pad = pd.Timedelta(days=pad_days)
     t0, t1 = start - pad, end + pad
 
-    # load data for this pixel and time window
-    ds = xr.open_dataset(
-        "../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc"
-    )
+    # select pixel and time window
     pixel = ds.sel(lat=lat, lon=lon, method="nearest").sel(time=slice(t0, t1))
     tmax = pixel.tmax
     tmin = pixel.tmin
 
-    spei = xr.open_dataset("../derivatives/flash_droughts/spei5.nc")
     spei_pixel = spei.spei5.sel(lat=lat, lon=lon, method="nearest").sel(
         time=slice(t0, t1)
     )
 
-    hw_th = xr.open_dataset("../derivatives/heatwaves/heatwave_threshold.nc")
-    tmax_th = float(hw_th.tmax.sel(lat=lat, lon=lon, method="nearest"))
-    tmin_th = float(hw_th.tmin.sel(lat=lat, lon=lon, method="nearest"))
+    tmax_th = float(hw_threshold.tmax.sel(lat=lat, lon=lon, method="nearest"))
+    tmin_th = float(hw_threshold.tmin.sel(lat=lat, lon=lon, method="nearest"))
 
-    fd_th = xr.open_dataset("../derivatives/flash_droughts/flash_drought_threshold.nc")
-    spei_th_p20 = float(fd_th.spei5_p20.sel(lat=lat, lon=lon, method="nearest"))
-    spei_th_p40 = float(fd_th.spei5_p40.sel(lat=lat, lon=lon, method="nearest"))
+    spei_th_p20 = float(fd_threshold.spei5_p20.sel(lat=lat, lon=lon, method="nearest"))
+    spei_th_p40 = float(fd_threshold.spei5_p40.sel(lat=lat, lon=lon, method="nearest"))
 
-    hw_mask = xr.open_dataset("../derivatives/heatwaves/heatwave_mask.nc")
-    hw_pixel = hw_mask.heatwave.sel(lat=lat, lon=lon, method="nearest").sel(
+    hw_pixel = hw_mask.sel(lat=lat, lon=lon, method="nearest").sel(
         time=slice(t0, t1)
     )
-    fd_mask = xr.open_dataset("../derivatives/flash_droughts/flash_drought_mask.nc")
-    fd_pixel = fd_mask.flash_drought.sel(lat=lat, lon=lon, method="nearest").sel(
+    fd_pixel = fd_mask.sel(lat=lat, lon=lon, method="nearest").sel(
         time=slice(t0, t1)
     )
-    cp_mask = xr.open_dataarray("../derivatives/compound_events/compound_events_mask.nc")
     cp_pixel = cp_mask.sel(lat=lat, lon=lon, method="nearest").sel(
         time=slice(t0, t1)
     )
 
     time = pixel.time.values
 
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
 
     # -- event shading: heatwave on temp panel, flash drought on SPEI panel --
-    _shade_events(ax1, time, hw_pixel.values, color="#E74C3C", label="heatwave")
-    _shade_events(ax2, time, fd_pixel.values, color="#8E44AD", label="flash drought")
+    from constants import color_hw, color_fd, color_cp
+    plt.rcParams['hatch.linewidth'] = 2.0
+
+    _shade_events(ax1, time, hw_pixel.values, color=color_hw, alpha=0.3, label="heatwave")
+    _shade_events(ax2, time, fd_pixel.values, color=color_fd, alpha=0.3, label="flash drought")
     for ax in (ax1, ax2):
-        _shade_events(ax, time, cp_pixel.values, color="#2ECC71", alpha=0.25, label="compound")
+        _shade_events(ax, time, cp_pixel.values, color=color_cp, alpha=0.4, label="compound", hatch="///")
 
     # -- top panel: temperatures --
     tmax_5d = tmax.rolling(time=5, center=True).mean()
     tmin_5d = tmin.rolling(time=5, center=True).mean()
-    ax1.plot(time, tmax.values, color="#E74C3C", alpha=0.3, lw=0.8)
-    ax1.plot(time, tmin.values, color="#3498DB", alpha=0.3, lw=0.8)
-    ax1.plot(time, tmax_5d.values, color="#E74C3C", label="tmax (5d)")
-    ax1.plot(time, tmin_5d.values, color="#3498DB", label="tmin (5d)")
-    ax1.axhline(tmax_th, color="#E74C3C", ls="--", lw=0.8, label=f"tmax 90th ({tmax_th:.1f}°C)")
-    ax1.axhline(tmin_th, color="#3498DB", ls="--", lw=0.8, label=f"tmin 90th ({tmin_th:.1f}°C)")
+    ax1.plot(time, tmax.values, color="black", alpha=0.3, lw=0.8)
+    ax1.plot(time, tmin.values, color="black", alpha=0.3, lw=0.8, ls="--")
+    ax1.plot(time, tmax_5d.values, color="black", label=r"$T_{\max}$ (5d)")
+    ax1.plot(time, tmin_5d.values, color="black", ls="--", label=r"$T_{\min}$ (5d)")
+    ax1.axhline(tmax_th, color="black", ls=":", lw=0.8, label=rf"$T_{{\max}}$ 90th ({tmax_th:.1f}°C)")
+    ax1.axhline(tmin_th, color="black", ls="-.", lw=0.8, label=rf"$T_{{\min}}$ 90th ({tmin_th:.1f}°C)")
     ax1.set_ylabel("Temperature (°C)")
-    ax1.legend(loc="upper right", fontsize=8)
+    ax1.legend(loc="right", fontsize=8)
 
     # -- bottom panel: SPEI-5d --
     ax2.plot(time, spei_pixel.values, color="#2C3E50", label="SPEI-5d")
-    ax2.axhline(spei_th_p40, color="#D4AC0D", ls="--", lw=0.8, label=f"40th pctl ({spei_th_p40:.2f})")
-    ax2.axhline(spei_th_p20, color="#8E44AD", ls="--", lw=0.8, label=f"20th pctl ({spei_th_p20:.2f})")
+    ax2.axhline(spei_th_p40, color="black", ls=":", lw=0.8, label=f"40th pctl ({spei_th_p40:.2f})")
+    ax2.axhline(spei_th_p20, color="black", ls="-.", lw=0.8, label=f"20th pctl ({spei_th_p20:.2f})")
     ax2.axhline(0, color="grey", ls="-", lw=0.5)
     ax2.set_ylabel("SPEI-5d")
     ax2.set_xlabel("Date")
@@ -334,9 +366,61 @@ def plot_compound_event_timeseries(
     fig.autofmt_xdate(rotation=30)
 
     fig.suptitle(
-        f"Compound event at ({lat:.2f}, {lon:.2f}): {start.date()} – {end.date()}",
+        f"Compound event at ({lat:.2f}, {lon:.2f}): {cp_start.date()} – {cp_end.date()}",
     )
     fig.tight_layout()
     if savefig:
         Path(savefig).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(savefig, bbox_inches="tight", dpi=300)
+
+
+def plot_severity_timeseries(
+    hw_metrics: pd.DataFrame,
+    fd_metrics: pd.DataFrame,
+    cp_metrics: pd.DataFrame,
+    title: str = "Maximum yearly severity of extreme events over Peru (1981–2015)",
+    savefig: str | None = None,
+):
+    """Plot max yearly severity for heatwaves, flash droughts, and compound events.
+
+    Parameters
+    ----------
+    hw_metrics, fd_metrics, cp_metrics : pd.DataFrame
+        Event metrics DataFrames with a ``year`` index level and a
+        ``severity`` (hw/fd) or ``cp_severity`` (cp) column.
+    title : str
+        Figure title.
+    savefig : str, optional
+        Path to save figure.
+    """
+    from constants import color_hw, color_fd, color_cp
+
+    fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(8, 6), sharex=True)
+
+    ax1.plot(fd_metrics.groupby('year').max().severity, marker='o', markersize=4,
+             color=color_fd, linewidth=1.5)
+    ax2.plot(hw_metrics.groupby('year').max().severity, marker='o', markersize=4,
+             color=color_hw, linewidth=1.5)
+    ax3.plot(cp_metrics.groupby('year').max().cp_severity, marker='o', markersize=4,
+             color=color_cp, linewidth=1.5)
+
+    ax1.invert_yaxis()
+
+    ax1.set_title('Flash drought', fontsize=11, loc='left')
+    ax2.set_title('Heatwave', fontsize=11, loc='left')
+    ax3.set_title('Compound event', fontsize=11, loc='left')
+
+    for ax in (ax1, ax2, ax3):
+        ax.set_ylabel('Severity')
+        ax.grid(axis='both', alpha=0.5, linewidth=0.5)
+        ax.tick_params(axis='both', which='both', length=0)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+
+    ax3.set_xlabel('Year')
+    fig.suptitle(title, fontsize=13, y=1)
+    plt.tight_layout()
+    if savefig:
+        Path(savefig).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(savefig, bbox_inches="tight", dpi=300)
+    plt.show()

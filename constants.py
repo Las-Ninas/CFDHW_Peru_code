@@ -25,8 +25,15 @@ warm_months = [9, 10, 11, 12, 1, 2, 3, 4]
 
 # standard color maps
 cmap_hw = 'YlOrRd'    # heatwave: yellow → orange → red
-cmap_fd = 'YlOrBr_r'  # flash drought: dark brown (severe) → light (mild)
-cmap_cp = 'inferno_r'    # compound events: yellow → red → dark purple
+cmap_fd = 'copper'    # flash drought: copper brown
+cmap_fd_r = 'copper_r'
+cmap_cp = 'BuPu'      # compound events: light blue → purple
+
+# representative line/shading colors (sampled from cmaps)
+color_hw = '#E74C3C'   # red
+color_fd = '#9E633F'   # copper brown
+color_cp = '#8E44AD'   # purple
+
 
 # cities in different climatological regions
 reference_coordinates = {
