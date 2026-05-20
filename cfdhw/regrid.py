@@ -11,7 +11,7 @@ datalad containers-run \
     -i sourcedata/Temperature/tmax_daily_1981_2020_010.nc \
     -o derivatives/regridded/precip_1981-2015.nc \
     -o derivatives/regridded/tmax_1981-2015.nc \
-    "python code/regrid.py {inputs} {outputs}"
+    "python code/cfdhw/regrid.py {inputs} {outputs}"
 
 datalad containers-run \
     -n regridder \
@@ -20,7 +20,7 @@ datalad containers-run \
     -i sourcedata/Temperature/tmin_daily_1981_2020_010.nc \
     -o derivatives/regridded/precip_1981-2015.nc \
     -o derivatives/regridded/tmin_1981-2015.nc \
-    "python code/regrid.py {inputs} {outputs}"
+    "python code/cfdhw/regrid.py {inputs} {outputs}"
 
 datalad containers-run \
     -n regridder \
@@ -29,7 +29,7 @@ datalad containers-run \
     -i "sourcedata/Evapotranspiration/eo_daily_*.nc" \
     -o derivatives/regridded/precip_1981-2015.nc \
     -o derivatives/regridded/evapo_1981-2015.nc \
-    "python code/regrid.py {inputs} {outputs}"
+    "python code/cfdhw/regrid.py {inputs} {outputs}"
 """
 
 import xarray as xr
@@ -37,7 +37,7 @@ import xesmf as xe
 import sys
 from pathlib import Path
 import argparse
-from constants import *
+from cfdhw.constants import *
 
 def main():
     parser = argparse.ArgumentParser(description="Regrid one dataset onto another.")

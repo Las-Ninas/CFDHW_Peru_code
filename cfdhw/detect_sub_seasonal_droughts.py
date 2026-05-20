@@ -21,7 +21,7 @@ datalad run \\
     -i derivatives/flash_droughts/spei5.nc \\
     -o derivatives/sub_seasonal_droughts/sub_seasonal_drought_mask.nc \\
     -o derivatives/sub_seasonal_droughts/events_metrics.pkl \\
-    "python code/detect_sub_seasonal_droughts.py {inputs} {outputs}"
+    "python code/cfdhw/detect_sub_seasonal_droughts.py {inputs} {outputs}"
 """
 
 import argparse

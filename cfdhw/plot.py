@@ -20,7 +20,7 @@ def plot_regridding_comparison(
     Usage::
 
         import xarray as xr
-        from plot import plot_regridding_comparison
+        from cfdhw.plot import plot_regridding_comparison
 
         precip = xr.open_dataset("derivatives/regridded/precip_1981-2015.nc")
         tmax_orig = xr.open_dataset("sourcedata/Temperature/tmax_daily_1981_2020_010.nc")
@@ -85,7 +85,7 @@ def plot_pipeline_comparison(
     Usage::
 
         import xarray as xr
-        from plot import plot_pipeline_comparison
+        from cfdhw.plot import plot_pipeline_comparison
 
         tmax_orig = xr.open_dataset("sourcedata/Temperature/tmax_daily_1981_2020_010.nc")
         evapo_orig = xr.open_dataset("sourcedata/Evapotranspiration/eo_daily_1981.nc")
@@ -181,7 +181,7 @@ def plot_most_extreme_event(
     savefig : str, optional
         Path to save figure.
     """
-    from constants import cmap_hw, cmap_fd, cmap_cp
+    from cfdhw.constants import cmap_hw, cmap_fd, cmap_cp
 
     target = pd.Timestamp(start_date)
 
@@ -333,7 +333,7 @@ def plot_compound_event_timeseries(
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
 
     # -- event shading: heatwave on temp panel, flash drought on SPEI panel --
-    from constants import color_hw, color_fd, color_cp
+    from cfdhw.constants import color_hw, color_fd, color_cp
     plt.rcParams['hatch.linewidth'] = 2.0
 
     _shade_events(ax1, time, hw_pixel.values, color=color_hw, alpha=0.3, label="heatwave")
@@ -393,7 +393,7 @@ def plot_severity_timeseries(
     savefig : str, optional
         Path to save figure.
     """
-    from constants import color_hw, color_fd, color_cp
+    from cfdhw.constants import color_hw, color_fd, color_cp
 
     fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(8, 6), sharex=True)
 

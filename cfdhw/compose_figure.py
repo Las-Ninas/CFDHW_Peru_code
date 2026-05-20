@@ -20,7 +20,7 @@ datalad containers-run \
     -o results/mp_figure/composite_figure.png \
     -o results/mp_figure/composite_figure.svg \
     -o results/mp_figure/composite_figure.pdf \
-    "python code/compose_figure.py {inputs} results/mp_figure/composite_figure"
+    "python code/cfdhw/compose_figure.py {inputs} results/mp_figure/composite_figure"
 """
 
 import argparse
@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from constants import (
+from cfdhw.constants import (
     cmap_cp,
     cmap_fd_r,
     cmap_hw,
@@ -45,7 +45,7 @@ from constants import (
     color_hw,
     n_years,
 )
-from plot import _shade_events
+from cfdhw.plot import _shade_events
 
 # ---------------------------------------------------------------------------
 # Publication style

@@ -8,12 +8,12 @@ datalad run \
     -i "derivatives/regridded/*.nc" \
     -i "sourcedata/shapefiles/PER_adm/PER_adm0.*" \
     -o derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
-    "python code/combine.py {inputs} {outputs}"
+    "python code/cfdhw/combine.py {inputs} {outputs}"
 """
 
 import xarray as xr
 import argparse
-from shape import mask_roi
+from cfdhw.shape import mask_roi
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Combine and regrid precip, air temp and evapo datasets.")

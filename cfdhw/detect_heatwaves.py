@@ -23,7 +23,7 @@ datalad run \
     -o derivatives/heatwaves/heatwave_threshold.nc \
     -o derivatives/heatwaves/heatwave_mask.nc \
     -o derivatives/heatwaves/events_metrics.pkl \
-    "python code/detect_heatwaves.py {inputs} {outputs}"
+    "python code/cfdhw/detect_heatwaves.py {inputs} {outputs}"
 
 # With all 4 threshold variants (daily/pentad × all/warm months)
 datalad run \
@@ -33,7 +33,7 @@ datalad run \
     -o derivatives/heatwaves/heatwave_mask.nc \
     -o derivatives/heatwaves/events_metrics.pkl \
     -o derivatives/heatwaves/alternative-thresholds \
-    "python code/detect_heatwaves.py --alternative-thresholds {inputs} {outputs}"
+    "python code/cfdhw/detect_heatwaves.py --alternative-thresholds {inputs} {outputs}"
 
 # Raw detection (for comparison)
 datalad run \
@@ -42,7 +42,7 @@ datalad run \
     -o derivatives/heatwaves/raw/heatwave_threshold.nc \
     -o derivatives/heatwaves/raw/heatwave_mask.nc \
     -o derivatives/heatwaves/raw/events_metrics.pkl \
-    "python code/detect_heatwaves.py --raw {inputs} {outputs}"
+    "python code/cfdhw/detect_heatwaves.py --raw {inputs} {outputs}"
 """
 
 import argparse
@@ -54,7 +54,7 @@ import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
-from constants import *
+from cfdhw.constants import *
 
 INDEX_COLS = ["lat", "lon", "start_date", "peak_date", "end_date"]
 

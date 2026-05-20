@@ -11,7 +11,7 @@ datalad run \
     -m "compute SPEI-5" \
     -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
     -o derivatives/flash_droughts/spei5.nc \
-    "python code/compute_spei.py {inputs} {outputs}"
+    "python code/cfdhw/compute_spei.py {inputs} {outputs}"
 """
 
 import argparse

@@ -46,7 +46,7 @@ reference_coordinates = {
 
 def load_mask_peru():
     """Boolean mask for Peru — load on demand to avoid import-time file dependency."""
-    ds = xr.open_dataset(_CODE_DIR / "../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc")
+    ds = xr.open_dataset(_CODE_DIR / "../../derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc")
     mask = ~np.isnan(ds.tmax.isel(time=1000))
     ds.close()
     return mask

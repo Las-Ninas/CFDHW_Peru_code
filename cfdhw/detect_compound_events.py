@@ -27,7 +27,7 @@ datalad run \
     -i derivatives/heatwaves/events_metrics.pkl \
     -o derivatives/compound_events/compound_events_mask.nc \
     -o derivatives/compound_events/events_metrics.pkl \
-    "python code/detect_compound_events.py {inputs} {outputs}"
+    "python code/cfdhw/detect_compound_events.py {inputs} {outputs}"
 """
 
 import argparse
@@ -39,8 +39,8 @@ import xarray as xr
 from joblib import Parallel, delayed
 from joblib_progress import joblib_progress
 
-from constants import ref_begin, ref_end
-from detect_heatwaves import rolling_mean_5d
+from cfdhw.constants import ref_begin, ref_end
+from cfdhw.detect_heatwaves import rolling_mean_5d
 
 
 # ---------------------------------------------------------------------------

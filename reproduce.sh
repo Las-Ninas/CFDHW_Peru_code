@@ -12,7 +12,7 @@ datalad containers-run \
     -i sourcedata/Temperature/tmax_daily_1981_2020_010.nc \
     -o derivatives/regridded/precip_1981-2015.nc \
     -o derivatives/regridded/tmax_1981-2015.nc \
-    "python code/regrid.py {inputs} {outputs}"
+    "python code/cfdhw/regrid.py {inputs} {outputs}"
 
 datalad containers-run \
     -n regridder \
@@ -21,7 +21,7 @@ datalad containers-run \
     -i sourcedata/Temperature/tmin_daily_1981_2020_010.nc \
     -o derivatives/regridded/precip_1981-2015.nc \
     -o derivatives/regridded/tmin_1981-2015.nc \
-    "python code/regrid.py {inputs} {outputs}"
+    "python code/cfdhw/regrid.py {inputs} {outputs}"
 
 datalad containers-run \
     -n regridder \
@@ -30,7 +30,7 @@ datalad containers-run \
     -i "sourcedata/Evapotranspiration/eo_daily_*.nc" \
     -o derivatives/regridded/precip_1981-2015.nc \
     -o derivatives/regridded/evapo_1981-2015.nc \
-    "python code/regrid.py {inputs} {outputs}"
+    "python code/cfdhw/regrid.py {inputs} {outputs}"
 
 # ── 2. Combine regridded datasets and mask to Peru ───────────────────────
 
@@ -40,7 +40,7 @@ datalad containers-run \
     -i "derivatives/regridded/*.nc" \
     -i "sourcedata/shapefiles/PER_adm/PER_adm0.*" \
     -o derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
-    "python code/combine.py {inputs} {outputs}"
+    "python code/cfdhw/combine.py {inputs} {outputs}"
 
 # ── 3. Compute SPEI-5 ────────────────────────────────────────────────────
 
@@ -49,7 +49,7 @@ datalad containers-run \
     -m "compute SPEI-5" \
     -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
     -o derivatives/flash_droughts/spei5.nc \
-    "python code/compute_spei.py {inputs} {outputs}"
+    "python code/cfdhw/compute_spei.py {inputs} {outputs}"
 
 # ── 4. Detect flash droughts ─────────────────────────────────────────────
 
@@ -60,7 +60,7 @@ datalad containers-run \
     -o derivatives/flash_droughts/flash_drought_threshold.nc \
     -o derivatives/flash_droughts/flash_drought_mask.nc \
     -o derivatives/flash_droughts/events_metrics.pkl \
-    "python code/detect_flash_drought.py {inputs} {outputs}"
+    "python code/cfdhw/detect_flash_drought.py {inputs} {outputs}"
 
 # ── 5. Detect heatwaves ──────────────────────────────────────────────────
 
@@ -71,7 +71,7 @@ datalad containers-run \
     -o derivatives/heatwaves/heatwave_threshold.nc \
     -o derivatives/heatwaves/heatwave_mask.nc \
     -o derivatives/heatwaves/events_metrics.pkl \
-    "python code/detect_heatwaves.py {inputs} {outputs}"
+    "python code/cfdhw/detect_heatwaves.py {inputs} {outputs}"
 
 # ── 6. Detect compound events ────────────────────────────────────────────
 
@@ -88,7 +88,7 @@ datalad containers-run \
     -i derivatives/heatwaves/events_metrics.pkl \
     -o derivatives/compound_events/compound_events_mask.nc \
     -o derivatives/compound_events/events_metrics.pkl \
-    "python code/detect_compound_events.py {inputs} {outputs}"
+    "python code/cfdhw/detect_compound_events.py {inputs} {outputs}"
 
 # ── 7. Generate the micropublication figure ────────────────────────────
 
@@ -110,4 +110,4 @@ datalad containers-run \
     -o results/mp_figure/composite_figure.png \
     -o results/mp_figure/composite_figure.svg \
     -o results/mp_figure/composite_figure.pdf \
-    "python code/compose_figure.py {inputs} results/mp_figure/composite_figure"
+    "python code/cfdhw/compose_figure.py {inputs} results/mp_figure/composite_figure"

@@ -12,7 +12,7 @@ datalad run \
           -o derivatives/flash_droughts/flash_drought_threshold.nc \
           -o derivatives/flash_droughts/flash_drought_mask.nc \
           -o derivatives/flash_droughts/events_metrics.pkl \
-          "python code/detect_flash_drought.py {inputs} {outputs}"
+          "python code/cfdhw/detect_flash_drought.py {inputs} {outputs}"
 
 """
 
