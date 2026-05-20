@@ -16,15 +16,24 @@ Outputs per-event metrics: duration, intensity, amplitude, severity.
 
 Usage:
 
-# Smoothed detection (default)
+# Smoothed detection (default — primary threshold only)
 datalad run \
     -m "detect heatwaves" \
     -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
     -o derivatives/heatwaves/heatwave_threshold.nc \
     -o derivatives/heatwaves/heatwave_mask.nc \
     -o derivatives/heatwaves/events_metrics.pkl \
-    -o derivatives/heatwaves/alternative-thresholds \
     "python code/detect_heatwaves.py {inputs} {outputs}"
+
+# With all 4 threshold variants (daily/pentad × all/warm months)
+datalad run \
+    -m "detect heatwaves (all threshold variants)" \
+    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
+    -o derivatives/heatwaves/heatwave_threshold.nc \
+    -o derivatives/heatwaves/heatwave_mask.nc \
+    -o derivatives/heatwaves/events_metrics.pkl \
+    -o derivatives/heatwaves/alternative-thresholds \
+    "python code/detect_heatwaves.py --alternative-thresholds {inputs} {outputs}"
 
 # Raw detection (for comparison)
 datalad run \
@@ -33,17 +42,7 @@ datalad run \
     -o derivatives/heatwaves/raw/heatwave_threshold.nc \
     -o derivatives/heatwaves/raw/heatwave_mask.nc \
     -o derivatives/heatwaves/raw/events_metrics.pkl \
-    "python code/detect_heatwaves.py --raw --skip-alternative-thresholds {inputs} {outputs}"
-
-With --skip-alternative-thresholds, only 3 outputs are needed:
-
-datalad run \
-    -m "detect heatwaves (primary only)" \
-    -i derivatives/precip-tmax-tmin-evapo_Peru-masked_1981-2015.nc \
-    -o derivatives/heatwaves/heatwave_threshold.nc \
-    -o derivatives/heatwaves/heatwave_mask.nc \
-    -o derivatives/heatwaves/events_metrics.pkl \
-    "python code/detect_heatwaves.py --skip-alternative-thresholds {inputs} {outputs}"
+    "python code/detect_heatwaves.py --raw {inputs} {outputs}"
 """
 
 import argparse
@@ -173,8 +172,8 @@ def main():
              "[-o alternative-thresholds/]",
     )
     parser.add_argument(
-        "--skip-alternative-thresholds", action="store_true",
-        help="Only compute the primary (5d_all) variant, skip the 3 alternatives.",
+        "--alternative-thresholds", action="store_true",
+        help="Also compute the 3 alternative threshold variants (1d_all, 1d_warm, 5d_warm).",
     )
     parser.add_argument(
         "--raw", action="store_true",
@@ -191,8 +190,8 @@ def main():
     path_heatwave_mask = args.outputs[1]
     path_events_metrics = args.outputs[2]
     use_raw = args.raw
-    skip_alt = args.skip_alternative_thresholds or use_raw
-    threshold_dir = None if skip_alt else args.outputs[3]
+    compute_alt = args.alternative_thresholds and not use_raw
+    threshold_dir = args.outputs[3] if compute_alt else None
 
     if threshold_dir is not None:
         os.makedirs(threshold_dir, exist_ok=True)
@@ -245,7 +244,7 @@ def main():
         th_tmax = {"primary": np.nanquantile(tmax_det[ref_mask], 0.9, axis=0)}
         th_tmin = {"primary": np.nanquantile(tmin_det[ref_mask], 0.9, axis=0)}
         variants = ["primary"]
-    elif skip_alt:
+    elif not compute_alt:
         th_tmax = {"5d_all": np.nanquantile(tmax_det[ref_mask], 0.9, axis=0)}
         th_tmin = {"5d_all": np.nanquantile(tmin_det[ref_mask], 0.9, axis=0)}
         variants = ["5d_all"]
@@ -327,7 +326,7 @@ def main():
         mask_3d = np.array(masks, dtype=np.float32).reshape(n_lat, n_lon, n_time)
         del masks
 
-        if not skip_alt:
+        if compute_alt:
             hw_da = xr.DataArray(
                 mask_3d,
                 coords=[lats, lons, time_vals],
