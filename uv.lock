@@ -309,7 +309,7 @@ wheels = [
 ]
 
 [[package]]
-name = "cfdhw-peru"
+name = "cfdhw"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
