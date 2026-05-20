@@ -18,7 +18,6 @@ from constants import (
     color_cp,
     color_fd,
     color_hw,
-    mask_peru,
     n_years,
 )
 from plot import _shade_events
