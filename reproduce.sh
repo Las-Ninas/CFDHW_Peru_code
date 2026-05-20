@@ -107,5 +107,7 @@ datalad containers-run \
     -i derivatives/compound_events/events_metrics.pkl \
     -i "sourcedata/shapefiles/limite_peru/limite_peru.*" \
     -i "sourcedata/shapefiles/vertientes/Vertientes.*" \
-    -o "results/mp_figure/*" \
-    "cd code && python compose_figure.py"
+    -o results/mp_figure/composite_figure.png \
+    -o results/mp_figure/composite_figure.svg \
+    -o results/mp_figure/composite_figure.pdf \
+    "python code/compose_figure.py {inputs} results/mp_figure/composite_figure"
