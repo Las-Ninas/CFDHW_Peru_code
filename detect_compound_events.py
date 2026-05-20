@@ -1,8 +1,7 @@
 """
 Detect compound flash-drought + heatwave (CFDHW) events by intersecting
 the FD and HW boolean masks, then computing per-event overlap metrics
-(duration, amplitude, severity) and co-occurrence statistics (hazard ratio,
-compound ratio).
+(duration, amplitude, severity).
 
 Per-event metrics include individual FD/HW amplitudes and severities, plus
 a joint compound severity following Alizadeh et al. (2023,
@@ -28,8 +27,6 @@ datalad run \
     -i derivatives/heatwaves/events_metrics.pkl \
     -o derivatives/compound_events/compound_events_mask.nc \
     -o derivatives/compound_events/events_metrics.pkl \
-    -o derivatives/compound_events/hazard_ratio.nc \
-    -o derivatives/compound_events/compound_ratio.nc \
     "python code/detect_compound_events.py {inputs} {outputs}"
 """
 
@@ -145,8 +142,8 @@ def main():
              "-i fd_events.pkl -i hw_mask.nc -i hw_threshold.nc -i hw_events.pkl",
     )
     parser.add_argument(
-        "outputs", nargs=4,
-        help="-o mask.nc -o events_metrics.pkl -o hazard_ratio.nc -o compound_ratio.nc",
+        "outputs", nargs=2,
+        help="-o mask.nc -o events_metrics.pkl",
     )
     args = parser.parse_args()
 
@@ -162,8 +159,6 @@ def main():
 
     path_compound_mask = args.outputs[0]
     path_events_metrics = args.outputs[1]
-    path_hr = args.outputs[2]
-    path_cr = args.outputs[3]
 
     os.makedirs(os.path.dirname(path_compound_mask), exist_ok=True)
 
@@ -250,31 +245,6 @@ def main():
     df.to_pickle(path_events_metrics)
     print(f"  Saved {len(df):,} compound events to {path_events_metrics}")
 
-    # ------------------------------------------------------------------
-    # 4. Hazard Ratio and Compound Ratio
-    # ------------------------------------------------------------------
-    print("Computing hazard ratio and compound ratio ...")
-    n_time = len(fd_mask.time)
-
-    p_fd = (fd_mask == 1).sum(dim="time") / n_time
-    p_hw = (hw_mask == 1).sum(dim="time") / n_time
-    p_ce = (compound_mask == 1).sum(dim="time") / n_time
-
-    denom = p_fd * p_hw
-    hr = xr.where(denom > 0, p_ce / denom, np.nan)
-    hr.name = "hazard_ratio"
-    hr.to_netcdf(path_hr)
-
-    n_fd = (fd_mask == 1).sum(dim="time")
-    n_hw = (hw_mask == 1).sum(dim="time")
-    n_ce = (compound_mask == 1).sum(dim="time")
-    n_union = n_fd + n_hw - n_ce
-    cr = xr.where(n_union > 0, n_ce / n_union, np.nan)
-    cr.name = "compound_ratio"
-    cr.to_netcdf(path_cr)
-
-    print(f"  HR — mean: {float(hr.mean()):.2f}, max: {float(hr.max()):.2f}")
-    print(f"  CR — mean: {float(cr.mean()):.4f}, max: {float(cr.max()):.4f}")
     print("Done.")
 
 
